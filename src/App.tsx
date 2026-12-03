@@ -5,6 +5,7 @@ import { AdminPage } from "./pages/AdminPage";
 import { CalculatorPage } from "./pages/CalculatorPage";
 import { MeCallbackPage } from "./pages/MeCallbackPage";
 import { ErpLoginPage } from "./pages/erp/ErpLoginPage";
+import { ErpNovaSenhaPage } from "./pages/erp/ErpNovaSenhaPage";
 import { ErpShell } from "./pages/erp/ErpShell";
 
 export default function App() {
@@ -17,6 +18,7 @@ export default function App() {
           <Route path="/admin/calculadora" element={<CalculatorPage />} />
           <Route path="/admin/me-callback" element={<MeCallbackPage />} />
           <Route path="/erp/login" element={<ErpLoginPage />} />
+          <Route path="/erp/nova-senha" element={<ErpNovaSenhaPage />} />
           <Route path="/erp/*" element={<ErpShell />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

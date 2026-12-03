@@ -15,6 +15,7 @@ import {
 
 export const QUOTE_DRAFTS_STORAGE_KEY = "3dxap-quote-drafts-v1";
 export const QUOTE_DRAFTS_BACKUP_KEY = "3dxap-quote-drafts-v1-backup";
+export const QUOTE_DRAFTS_TOMBSTONE_KEY = "3dxap-quote-drafts-v1-tombstones";
 
 const STORAGE_KEY = QUOTE_DRAFTS_STORAGE_KEY;
 
@@ -53,6 +54,71 @@ function normalizeDraft(draft: QuoteDraft): QuoteDraft | null {
 
 function quoteDataKey(data: QuoteData): string {
   return JSON.stringify(data);
+}
+
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([left], [right]) => left.localeCompare(right));
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+/** Igualdade do orçamento, sem a hora solta do frete e sem ordem de chave. */
+export function draftContentKey(
+  draft: Pick<QuoteDraft, "status" | "data" | "shipping" | "dateOrigin" | "previousCreatedAt">,
+): string {
+  const shipping = draft.shipping ? { ...draft.shipping, updatedAt: "" } : null;
+  return canonical({
+    status: draft.status === "finalized" ? "finalized" : "draft",
+    data: draft.data,
+    shipping,
+    dateOrigin: draft.dateOrigin ?? "",
+    previousCreatedAt: draft.previousCreatedAt ?? "",
+  });
+}
+
+function scheduleCloudSync() {
+  void import("./erpQuotes")
+    .then((mod) => mod.scheduleQuoteSync())
+    .catch(() => undefined);
+}
+
+export function listQuoteTombstones(): string[] {
+  try {
+    const raw = localStorage.getItem(QUOTE_DRAFTS_TOMBSTONE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is string => typeof id === "string" && id.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+function writeTombstones(ids: string[]) {
+  localStorage.setItem(QUOTE_DRAFTS_TOMBSTONE_KEY, JSON.stringify([...new Set(ids)]));
+}
+
+export function addQuoteTombstone(id: string) {
+  writeTombstones([...listQuoteTombstones(), id]);
+}
+
+export function clearQuoteTombstone(id: string) {
+  const next = listQuoteTombstones().filter((item) => item !== id);
+  if (next.length === 0) localStorage.removeItem(QUOTE_DRAFTS_TOMBSTONE_KEY);
+  else writeTombstones(next);
+}
+
+export function replaceQuoteDrafts(drafts: QuoteDraft[]) {
+  writeAll(
+    drafts
+      .map(normalizeDraft)
+      .filter((draft): draft is QuoteDraft => Boolean(draft)),
+  );
 }
 
 function shippingKey(shipping: ShippingState | undefined): string {
@@ -140,6 +206,7 @@ export function createQuoteDraft(data: QuoteData = createDefaultQuote()): QuoteD
     shipping: emptyShippingState(),
   };
   writeAll([draft, ...readAll()]);
+  scheduleCloudSync();
   return draft;
 }
 
@@ -166,6 +233,7 @@ export function saveQuoteDraft(
       shipping: shipping ?? emptyShippingState(),
     };
     writeAll([draft, ...existing]);
+    scheduleCloudSync();
     return draft;
   }
 
@@ -188,11 +256,14 @@ export function saveQuoteDraft(
   const copy = [...existing];
   copy[index] = next;
   writeAll(copy);
+  scheduleCloudSync();
   return next;
 }
 
 export function removeQuoteDraft(id: string) {
+  addQuoteTombstone(id);
   writeAll(readAll().filter((d) => d.id !== id));
+  scheduleCloudSync();
 }
 
 /** Copia itens/valores de um orçamento pronto para um novo cliente. */

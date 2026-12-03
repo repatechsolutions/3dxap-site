@@ -10,7 +10,8 @@ export type DomainError =
   | "empty_kit"
   | "bad_component"
   | "not_operator"
-  | "not_ready";
+  | "not_ready"
+  | "password_rejected";
 
 export class StockError extends Error {
   readonly code: DomainError;

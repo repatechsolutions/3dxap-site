@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { authMessage, sendMagicLink, signInWithPassword, usesMemoryAuth, watchSession } from "@/lib/erp/auth";
+import { authMessage, sendMagicLink, sendPasswordReset, signInWithPassword, usesMemoryAuth, watchSession } from "@/lib/erp/auth";
+import { authRedirect, forgotPasswordMessage, recoveryCopy } from "@/lib/erp/recovery";
 
 export function LoginForm() {
   const navigate = useNavigate();
@@ -15,8 +16,9 @@ export function LoginForm() {
   const [busy, setBusy] = useState(false);
   const memory = usesMemoryAuth();
 
-  useEffect(() => watchSession((user) => {
-    if (user) navigate("/erp/estoque", { replace: true });
+  useEffect(() => watchSession((session) => {
+    const target = authRedirect(session.phase, "login");
+    if (target) navigate(target, { replace: true });
   }), [navigate]);
 
   async function onPassword(event: FormEvent) {
@@ -27,6 +29,24 @@ export function LoginForm() {
     try {
       await signInWithPassword(email, password);
       navigate("/erp/estoque", { replace: true });
+    } catch (err) {
+      setError(authMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onForgot() {
+    setError("");
+    setInfo("");
+    if (email.trim() === "") {
+      setError(recoveryCopy.forgotEmail);
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await sendPasswordReset(email);
+      setInfo(forgotPasswordMessage(result));
     } catch (err) {
       setError(authMessage(err));
     } finally {
@@ -74,7 +94,18 @@ export function LoginForm() {
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="password">Senha</FieldLabel>
+                <div className="flex items-center">
+                  <FieldLabel htmlFor="password">Senha</FieldLabel>
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="ml-auto h-auto px-0"
+                    disabled={busy}
+                    onClick={() => void onForgot()}
+                  >
+                    Esqueci minha senha
+                  </Button>
+                </div>
                 <Input
                   id="password"
                   type="password"

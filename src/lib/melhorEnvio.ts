@@ -437,7 +437,7 @@ export async function fetchZpl(orderId: string) {
 }
 
 export const PRINTER_AGENT_URL =
-  import.meta.env.VITE_PRINTER_AGENT_URL || "http://127.0.0.1:9109";
+  import.meta.env?.VITE_PRINTER_AGENT_URL || "http://127.0.0.1:9109";
 
 const BRIDGE_ORIGINS = new Set([
   "http://127.0.0.1:9109",

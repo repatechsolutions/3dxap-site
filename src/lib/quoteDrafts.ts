@@ -216,6 +216,7 @@ export function saveQuoteDraft(
   status?: QuoteDraftStatus,
   shipping?: ShippingState,
 ): QuoteDraft {
+  clearQuoteTombstone(id);
   const now = new Date().toISOString();
   const existing = readAll();
   const index = existing.findIndex((d) => d.id === id);

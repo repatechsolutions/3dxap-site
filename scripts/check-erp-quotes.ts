@@ -106,6 +106,7 @@ const {
   draftContentKey,
   listQuoteDrafts,
   listQuoteTombstones,
+  saveQuoteDraft,
 } = await import("../src/lib/quoteDrafts.ts");
 
 check(
@@ -209,6 +210,16 @@ await runQuoteSync(remoteOnly.io);
 check("exclusão apaga no banco", remoteOnly.counts.remove === 1 && !remoteOnly.rows.has("ana"));
 check("exclusão não volta na leitura seguinte", !(await runQuoteSync(remoteOnly.io)).some((item) => item.id === "ana"));
 check("marca de exclusão sai depois que o banco confirma", listQuoteTombstones().length === 0);
+
+memory.set(QUOTE_DRAFTS_TOMBSTONE_KEY, JSON.stringify(["ana"]));
+storeDrafts([]);
+saveQuoteDraft("ana", ana.data, "finalized", ana.shipping);
+check("salvar de novo tira a marca de exclusão", listQuoteTombstones().includes("ana") === false);
+await runQuoteSync(remoteOnly.io);
+check(
+  "orçamento reaberto volta para a conta",
+  remoteOnly.rows.has("ana") && listQuoteDrafts().some((item) => item.id === "ana"),
+);
 
 const orphan = draft("orfao", "Cliente só daqui");
 storeDrafts([orphan]);

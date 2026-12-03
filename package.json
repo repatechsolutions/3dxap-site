@@ -8,7 +8,8 @@
     "dev:me-api": "node --env-file=.env scripts/me-api-server.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "check:erp": "tsx scripts/check-erp.ts"
+    "check:erp": "tsx scripts/check-erp.ts",
+    "check:erp-quotes": "tsx scripts/check-erp-quotes.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   createQuoteDraft,
   draftLabel,
@@ -92,6 +93,8 @@ export function QuoteBuilder({ onStatus }: Props) {
   const [dirty, setDirty] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const skipAutoSave = useRef(false);
+  const openedFromLink = useRef(false);
+  const [searchParams] = useSearchParams();
 
   const total = useMemo(() => quoteTotal(quote.itens), [quote.itens]);
   const activeDraft = drafts.find((d) => d.id === draftId) ?? null;
@@ -122,6 +125,26 @@ export function QuoteBuilder({ onStatus }: Props) {
   useEffect(() => {
     void refreshLibrary();
   }, []);
+
+  useEffect(() => {
+    if (openedFromLink.current) return;
+    const id = searchParams.get("orcamento");
+    if (!id) return;
+    const draft = listQuoteDrafts().find((row) => row.id === id);
+    if (draft) {
+      openedFromLink.current = true;
+      openDraft(draft);
+      window.setTimeout(() => {
+        document.getElementById("quote-editor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 50);
+      return;
+    }
+    if (libraryLoading) return;
+    const item = library.find((row) => row.id === id);
+    if (!item) return;
+    openedFromLink.current = true;
+    openLibraryItem(item);
+  }, [searchParams, library, libraryLoading]);
 
   function setField<K extends keyof QuoteData>(key: K, value: QuoteData[K]) {
     setQuote((prev) => ({ ...prev, [key]: value }));

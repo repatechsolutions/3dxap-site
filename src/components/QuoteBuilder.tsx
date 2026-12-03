@@ -11,6 +11,7 @@ import {
   saveQuoteDraft,
   type QuoteDraft,
 } from "../lib/quoteDrafts";
+import { hydrateQuoteDrafts, quoteCloudState, type QuoteCloudState } from "../lib/erpQuotes";
 import {
   createDefaultQuote,
   downloadQuotePdf,
@@ -83,6 +84,8 @@ function handleQuoteFieldKeyDown(
 
 export function QuoteBuilder({ onStatus }: Props) {
   const [drafts, setDrafts] = useState<QuoteDraft[]>(() => listQuoteDrafts());
+  const [cloud, setCloud] = useState<QuoteCloudState>("local");
+  const [draftsReady, setDraftsReady] = useState(false);
   const [draftsOpen, setDraftsOpen] = useState(false);
   const [library, setLibrary] = useState<QuoteLibraryItem[]>([]);
   const [libraryLoading, setLibraryLoading] = useState(true);
@@ -127,6 +130,20 @@ export function QuoteBuilder({ onStatus }: Props) {
   }, []);
 
   useEffect(() => {
+    let stop = false;
+    void hydrateQuoteDrafts().finally(() => {
+      if (stop) return;
+      refreshDrafts();
+      setCloud(quoteCloudState());
+      setDraftsReady(true);
+    });
+    return () => {
+      stop = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!draftsReady) return;
     if (openedFromLink.current) return;
     const id = searchParams.get("orcamento");
     if (!id) return;
@@ -144,7 +161,7 @@ export function QuoteBuilder({ onStatus }: Props) {
     if (!item) return;
     openedFromLink.current = true;
     openLibraryItem(item);
-  }, [searchParams, library, libraryLoading]);
+  }, [searchParams, library, libraryLoading, draftsReady]);
 
   function setField<K extends keyof QuoteData>(key: K, value: QuoteData[K]) {
     setQuote((prev) => ({ ...prev, [key]: value }));
@@ -204,7 +221,11 @@ export function QuoteBuilder({ onStatus }: Props) {
 
   function handleSaveDraft() {
     const saved = persist("draft");
-    onStatus?.(`Rascunho salvo: ${draftLabel(saved)}. Pode fechar e continuar depois.`);
+    onStatus?.(
+      quoteCloudState() === "banco"
+        ? `Rascunho salvo na conta: ${draftLabel(saved)}.`
+        : `Rascunho salvo: ${draftLabel(saved)}. Pode fechar e continuar depois.`,
+    );
   }
 
   function addItemAndFocusName() {
@@ -350,7 +371,11 @@ export function QuoteBuilder({ onStatus }: Props) {
             </h2>
             <p className="mt-1 text-sm text-muted">
               {draftsOpen
-                ? "Orçamentos ainda abertos. Salva sozinho neste navegador para continuar depois."
+                ? cloud === "banco"
+                  ? "Orçamentos ainda abertos. Salva na conta do ERP e neste navegador."
+                  : cloud === "sem-tabela"
+                    ? "A tabela da conta ainda não existe. O rascunho fica neste navegador. Rode supabase/erp_quotes.sql."
+                    : "Orçamentos ainda abertos. Salva sozinho neste navegador para continuar depois."
                 : openDrafts.length > 0
                   ? "Clique para ver os rascunhos abertos."
                   : "Nenhum rascunho aberto. Clique para expandir."}

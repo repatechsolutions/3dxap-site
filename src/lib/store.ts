@@ -3,8 +3,8 @@ import { seedContent, type SiteContent } from "./content";
 
 const STORAGE_KEY = "3dxap-site-content-v1";
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+const supabaseUrl = import.meta.env?.VITE_SUPABASE_URL as string | undefined;
+const supabaseKey = import.meta.env?.VITE_SUPABASE_ANON_KEY as string | undefined;
 
 export const hasCloudBackend = Boolean(supabaseUrl && supabaseKey);
 

@@ -6,22 +6,25 @@ import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { signOut, usesMemoryAuth, watchSession } from "@/lib/erp/auth";
-import type { ErpUser } from "@/lib/erp/types";
+import { signOut, usesMemoryAuth, watchSession, type SessionSnapshot } from "@/lib/erp/auth";
+import { authRedirect } from "@/lib/erp/recovery";
 import { EstoquePage } from "./EstoquePage";
 import { OrcamentosPage } from "./OrcamentosPage";
 
 export function ErpShell() {
-  const [user, setUser] = useState<ErpUser | null | undefined>(undefined);
+  const [session, setSession] = useState<SessionSnapshot | undefined>(undefined);
   const [createOpen, setCreateOpen] = useState(false);
   const orcamentos = useLocation().pathname.startsWith("/erp/orcamentos");
 
-  useEffect(() => watchSession(setUser), []);
+  useEffect(() => watchSession(setSession), []);
 
-  if (user === undefined) {
+  if (session === undefined) {
     return <div className="erp grid min-h-svh place-items-center text-sm text-muted-foreground">Carregando…</div>;
   }
-  if (!user) return <Navigate to="/erp/login" replace />;
+  if (session.phase !== "operator") {
+    return <Navigate to={authRedirect(session.phase, "shell") ?? "/erp/login"} replace />;
+  }
+  const user = session.user;
 
   return (
     <div className="erp">

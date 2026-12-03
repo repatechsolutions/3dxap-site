@@ -9,6 +9,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "check:erp": "tsx scripts/check-erp.ts",
+    "check:erp-auth": "tsx scripts/check-erp-auth.ts",
     "check:erp-quotes": "tsx scripts/check-erp-quotes.ts"
   },
   "dependencies": {

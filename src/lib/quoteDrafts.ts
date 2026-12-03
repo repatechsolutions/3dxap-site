@@ -7,8 +7,16 @@ import {
   type QuoteData,
 } from "./quotePdf";
 import { emptyShippingState, type ShippingState } from "./melhorEnvio";
+import {
+  backupRawOnce,
+  migrateJsonArray,
+  type DateOrigin,
+} from "./quoteDates";
 
-const STORAGE_KEY = "3dxap-quote-drafts-v1";
+export const QUOTE_DRAFTS_STORAGE_KEY = "3dxap-quote-drafts-v1";
+export const QUOTE_DRAFTS_BACKUP_KEY = "3dxap-quote-drafts-v1-backup";
+
+const STORAGE_KEY = QUOTE_DRAFTS_STORAGE_KEY;
 
 export type QuoteDraftStatus = "draft" | "finalized";
 
@@ -17,6 +25,10 @@ export type QuoteDraft = {
   status: QuoteDraftStatus;
   createdAt: string;
   updatedAt: string;
+  /** Congelada na migração. Abrir o orçamento não recalcula. */
+  dateOrigin?: DateOrigin;
+  /** Carimbo antigo, quando a data de criação foi recuperada de outra fonte. */
+  previousCreatedAt?: string;
   data: QuoteData;
   shipping?: ShippingState;
 };
@@ -39,8 +51,58 @@ function normalizeDraft(draft: QuoteDraft): QuoteDraft | null {
   }
 }
 
+function quoteDataKey(data: QuoteData): string {
+  return JSON.stringify(data);
+}
+
+function shippingKey(shipping: ShippingState | undefined): string {
+  if (!shipping) return "";
+  return JSON.stringify({ ...shipping, updatedAt: "" });
+}
+
+/** Data já gravada na biblioteca, para não reiniciar a criação ao salvar de novo. */
+function creationFromLibrary(id: string): Pick<QuoteDraft, "createdAt" | "dateOrigin" | "previousCreatedAt"> | null {
+  try {
+    const raw = localStorage.getItem("3dxap-quote-library-v1");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as QuoteDraft[];
+    if (!Array.isArray(parsed)) return null;
+    const found = parsed.find((row) => row?.id === id);
+    if (!found || typeof found.createdAt !== "string") return null;
+    return {
+      createdAt: found.createdAt,
+      dateOrigin: found.dateOrigin,
+      previousCreatedAt: found.previousCreatedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function migrateStoredDrafts() {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return;
+  }
+  if (!raw) return;
+  const migrated = migrateJsonArray(raw, (row) => {
+    const data = row.data as { numero?: string; data?: string } | undefined;
+    return { numero: data?.numero, dataLabel: data?.data };
+  });
+  if (!migrated?.changed) return;
+  try {
+    backupRawOnce((key) => localStorage.getItem(key), (key, value) => localStorage.setItem(key, value), QUOTE_DRAFTS_BACKUP_KEY, raw);
+  } catch {
+    return;
+  }
+  localStorage.setItem(STORAGE_KEY, migrated.json);
+}
+
 function readAll(): QuoteDraft[] {
   try {
+    migrateStoredDrafts();
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as QuoteDraft[];
@@ -48,7 +110,7 @@ function readAll(): QuoteDraft[] {
     return parsed
       .map(normalizeDraft)
       .filter((d): d is QuoteDraft => Boolean(d))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      .sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
   } catch {
     return [];
   }
@@ -73,6 +135,7 @@ export function createQuoteDraft(data: QuoteData = createDefaultQuote()): QuoteD
     status: "draft",
     createdAt: now,
     updatedAt: now,
+    dateOrigin: "criacao",
     data,
     shipping: emptyShippingState(),
   };
@@ -91,11 +154,14 @@ export function saveQuoteDraft(
   const index = existing.findIndex((d) => d.id === id);
 
   if (index === -1) {
+    const previous = creationFromLibrary(id);
     const draft: QuoteDraft = {
       id,
       status: status ?? "draft",
-      createdAt: now,
+      createdAt: previous ? previous.createdAt : now,
       updatedAt: now,
+      dateOrigin: previous?.dateOrigin ?? "criacao",
+      previousCreatedAt: previous?.previousCreatedAt,
       data,
       shipping: shipping ?? emptyShippingState(),
     };
@@ -103,12 +169,21 @@ export function saveQuoteDraft(
     return draft;
   }
 
+  const current = existing[index];
+  const nextStatus = status ?? current.status;
+  const nextShipping = shipping ?? current.shipping;
+  const changed =
+    nextStatus !== current.status ||
+    quoteDataKey(current.data) !== quoteDataKey(data) ||
+    shippingKey(current.shipping) !== shippingKey(nextShipping);
+  if (!changed) return current;
+
   const next: QuoteDraft = {
-    ...existing[index],
+    ...current,
     data,
     updatedAt: now,
-    status: status ?? existing[index].status,
-    shipping: shipping ?? existing[index].shipping ?? emptyShippingState(),
+    status: nextStatus,
+    shipping: nextShipping ?? emptyShippingState(),
   };
   const copy = [...existing];
   copy[index] = next;

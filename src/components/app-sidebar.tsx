@@ -22,11 +22,14 @@ import {
   ScanBarcodeIcon,
   TicketIcon,
 } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 
 export function AppSidebar({ user, onSignOut }: { user: ErpUser; onSignOut: () => void }) {
   const [params] = useSearchParams();
+  const { pathname } = useLocation();
   const aba = params.get("aba") ?? "produtos";
+  const naEstoque = pathname === "/erp" || pathname.startsWith("/erp/estoque");
+  const nosOrcamentos = pathname.startsWith("/erp/orcamentos");
   return (
     <Sidebar variant="inset" collapsible="offcanvas">
       <SidebarHeader>
@@ -48,13 +51,13 @@ export function AppSidebar({ user, onSignOut }: { user: ErpUser; onSignOut: () =
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton render={<Link to="/erp/estoque" />} isActive={aba !== "bipar"}>
+                <SidebarMenuButton render={<Link to="/erp/estoque" />} isActive={naEstoque && aba !== "bipar"}>
                   <PackageIcon />
                   <span>Estoque</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
               <SidebarMenuItem>
-                <SidebarMenuButton render={<Link to="/erp/estoque?aba=bipar" />} isActive={aba === "bipar"}>
+                <SidebarMenuButton render={<Link to="/erp/estoque?aba=bipar" />} isActive={naEstoque && aba === "bipar"}>
                   <ScanBarcodeIcon />
                   <span>Vendas / Bipar</span>
                 </SidebarMenuButton>
@@ -81,11 +84,10 @@ export function AppSidebar({ user, onSignOut }: { user: ErpUser; onSignOut: () =
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton className="pr-24" render={<Link to="/admin?tab=quotes" />}>
+                <SidebarMenuButton render={<Link to="/erp/orcamentos" />} isActive={nosOrcamentos}>
                   <FileTextIcon />
                   <span>Orçamentos</span>
                 </SidebarMenuButton>
-                <SidebarMenuBadge className="text-[10px] font-normal text-muted-foreground">Ainda no /admin</SidebarMenuBadge>
               </SidebarMenuItem>
               <SidebarMenuItem>
                 <SidebarMenuButton className="pr-24" render={<Link to="/admin/calculadora" />}>

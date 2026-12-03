@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import { Navigate } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
@@ -9,10 +9,12 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { signOut, usesMemoryAuth, watchSession } from "@/lib/erp/auth";
 import type { ErpUser } from "@/lib/erp/types";
 import { EstoquePage } from "./EstoquePage";
+import { OrcamentosPage } from "./OrcamentosPage";
 
 export function ErpShell() {
   const [user, setUser] = useState<ErpUser | null | undefined>(undefined);
   const [createOpen, setCreateOpen] = useState(false);
+  const orcamentos = useLocation().pathname.startsWith("/erp/orcamentos");
 
   useEffect(() => watchSession(setUser), []);
 
@@ -33,8 +35,16 @@ export function ErpShell() {
           <AppSidebar user={user} onSignOut={() => void signOut()} />
           <SidebarInset>
             <SiteHeader
-              title="Estoque"
-              action={<Button size="sm" onClick={() => setCreateOpen(true)}>+ Novo produto</Button>}
+              title={orcamentos ? "Orçamentos" : "Estoque"}
+              action={
+                orcamentos ? (
+                  <Button size="sm" render={<Link to="/admin?tab=quotes" />}>
+                    Novo orçamento
+                  </Button>
+                ) : (
+                  <Button size="sm" onClick={() => setCreateOpen(true)}>+ Novo produto</Button>
+                )
+              }
             />
             <div className="flex flex-1 flex-col gap-4 px-4 py-4 md:py-6 lg:px-6">
               {usesMemoryAuth() ? (
@@ -42,7 +52,11 @@ export function ErpShell() {
                   Sem Supabase neste ambiente. Login e estoque ficam só neste navegador.
                 </p>
               ) : null}
-              <EstoquePage user={user} createOpen={createOpen} onCreateOpenChange={setCreateOpen} />
+              {orcamentos ? (
+                <OrcamentosPage />
+              ) : (
+                <EstoquePage user={user} createOpen={createOpen} onCreateOpenChange={setCreateOpen} />
+              )}
             </div>
           </SidebarInset>
         </SidebarProvider>

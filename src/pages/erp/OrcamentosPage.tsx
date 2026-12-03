@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { quoteCloudState, type QuoteCloudState } from "@/lib/erpQuotes";
 import { formatCreationDay } from "@/lib/quoteDates";
 import { groupQuoteIndex, loadQuoteIndex, type QuoteIndexEntry } from "@/lib/quoteIndex";
 import { formatBRL } from "@/lib/quotePdf";
@@ -24,6 +25,7 @@ function quoteCount(count: number): string {
 
 export function OrcamentosPage() {
   const [entries, setEntries] = useState<QuoteIndexEntry[] | null>(null);
+  const [cloud, setCloud] = useState<QuoteCloudState>("local");
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [month, setMonth] = useState("Todos os meses");
@@ -32,7 +34,9 @@ export function OrcamentosPage() {
     let stop = false;
     void loadQuoteIndex()
       .then((rows) => {
-        if (!stop) setEntries(rows);
+        if (stop) return;
+        setEntries(rows);
+        setCloud(quoteCloudState());
       })
       .catch((err: unknown) => {
         if (!stop) setError(err instanceof Error ? err.message : "Não foi possível ler os orçamentos.");
@@ -59,7 +63,11 @@ export function OrcamentosPage() {
         <CardHeader>
           <CardTitle>Por mês</CardTitle>
           <CardDescription>
-            {quoteCount(entries.length)} neste navegador, pela data de criação. Só abrir não muda essa data.
+            {cloud === "banco"
+              ? `${quoteCount(entries.length)} na conta do ERP, pela data de criação. Só abrir não muda essa data.`
+              : cloud === "sem-tabela"
+                ? `${quoteCount(entries.length)} neste navegador. Aplique supabase/erp_quotes.sql para gravar na conta.`
+                : `${quoteCount(entries.length)} neste navegador, pela data de criação. Só abrir não muda essa data.`}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -92,7 +100,9 @@ export function OrcamentosPage() {
       </Card>
 
       {entries.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nenhum orçamento salvo neste navegador.</p>
+        <p className="text-sm text-muted-foreground">
+          {cloud === "banco" ? "Nenhum orçamento na conta." : "Nenhum orçamento salvo neste navegador."}
+        </p>
       ) : view.groups.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nenhum orçamento com esse cliente nesse mês.</p>
       ) : (

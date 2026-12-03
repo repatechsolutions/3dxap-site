@@ -1,4 +1,5 @@
 import { filterAndGroupQuotes, type DateOrigin } from "./quoteDates";
+import { hydrateQuoteDrafts } from "./erpQuotes";
 import { listQuoteDrafts } from "./quoteDrafts";
 import { listQuoteLibrary } from "./quoteLibrary";
 import { quoteTotal } from "./quotePdf";
@@ -44,6 +45,7 @@ function mergeEntry(a: QuoteIndexEntry, b: QuoteIndexEntry): QuoteIndexEntry {
 }
 
 export async function loadQuoteIndex(): Promise<QuoteIndexEntry[]> {
+  await hydrateQuoteDrafts();
   const drafts = listQuoteDrafts();
   const library = await listQuoteLibrary();
   const map = new Map<string, QuoteIndexEntry>();

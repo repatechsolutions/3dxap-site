@@ -9,3 +9,6 @@ index.legacy.html
 .claude
 .ref-frames
 *.tsbuildinfo
+test-results/
+playwright-report/
+e2e/proof/

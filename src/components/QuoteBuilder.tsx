@@ -17,9 +17,7 @@ import {
   downloadQuotePdf,
   emptyQuoteItem,
   formatBRL,
-  formatMoneyInput,
   lineTotal,
-  parseMoneyInput,
   quoteTotal,
   type QuoteData,
   type QuoteItem,
@@ -32,6 +30,7 @@ import {
   upsertQuoteLibrary,
   type QuoteLibraryItem,
 } from "../lib/quoteLibrary";
+import { NumberField } from "./NumberField";
 import { ShippingPanel } from "./ShippingPanel";
 
 type Props = {
@@ -543,11 +542,12 @@ export function QuoteBuilder({ onStatus }: Props) {
           </label>
           <label className="block text-sm font-medium">
             Validade (dias)
-            <input
-              type="number"
-              min={1}
+            <NumberField
               value={quote.validadeDias}
-              onChange={(e) => setField("validadeDias", Math.max(1, Number(e.target.value) || 1))}
+              onValue={(validadeDias) => setField("validadeDias", validadeDias)}
+              emptyAs={1}
+              min={1}
+              inputMode="numeric"
               className="mt-1 w-full rounded-xl border border-rosa/15 bg-cream px-3 py-2.5 outline-none focus:border-rosa"
             />
           </label>
@@ -648,59 +648,43 @@ export function QuoteBuilder({ onStatus }: Props) {
                 </label>
                 <label className="block text-sm font-medium lg:col-span-1">
                   Qtd
-                  <input
-                    type="number"
-                    min={1}
+                  <NumberField
                     value={item.quantidade}
-                    onChange={(e) =>
-                      setField(
-                        "itens",
-                        updateItem(quote.itens, item.id, {
-                          quantidade: Math.max(1, Number(e.target.value) || 1),
-                        }),
-                      )
+                    onValue={(quantidade) =>
+                      setField("itens", updateItem(quote.itens, item.id, { quantidade }))
                     }
+                    emptyAs={1}
+                    min={1}
+                    inputMode="numeric"
                     className="mt-1 w-full rounded-xl border border-rosa/15 bg-white px-3 py-2.5 outline-none focus:border-rosa"
                   />
                 </label>
                 <label className="block text-sm font-medium lg:col-span-2">
                   Valor unit. (R$)
-                  <input
-                    inputMode="decimal"
-                    defaultValue={formatMoneyInput(item.valorUnitario)}
-                    key={`${item.id}-${item.valorUnitario}`}
-                    onBlur={(e) =>
-                      setField(
-                        "itens",
-                        updateItem(quote.itens, item.id, {
-                          valorUnitario: parseMoneyInput(e.target.value),
-                        }),
-                      )
+                  <NumberField
+                    kind="money"
+                    value={item.valorUnitario}
+                    onValue={(valorUnitario) =>
+                      setField("itens", updateItem(quote.itens, item.id, { valorUnitario }))
                     }
-                    placeholder="0,00"
+                    emptyAs={0}
+                    inputMode="decimal"
                     className="mt-1 w-full rounded-xl border border-rosa/15 bg-white px-3 py-2.5 outline-none focus:border-rosa"
                   />
                 </label>
                 <label className="block text-sm font-medium lg:col-span-1">
                   Desc. %
-                  <input
-                    type="number"
+                  <NumberField
+                    value={item.descontoPercent ?? 0}
+                    onValue={(descontoPercent) =>
+                      setField("itens", updateItem(quote.itens, item.id, { descontoPercent }))
+                    }
+                    emptyAs={0}
                     min={0}
                     max={100}
-                    step={1}
-                    value={item.descontoPercent ?? 0}
-                    onChange={(e) => {
-                      const n = Number(e.target.value);
-                      const descontoPercent = Number.isFinite(n)
-                        ? Math.min(100, Math.max(0, n))
-                        : 0;
-                      setField(
-                        "itens",
-                        updateItem(quote.itens, item.id, { descontoPercent }),
-                      );
-                    }}
-                    className="mt-1 w-full rounded-xl border border-rosa/15 bg-white px-2 py-2.5 text-center outline-none focus:border-rosa"
+                    inputMode="numeric"
                     title="Desconto % sobre o total da linha"
+                    className="mt-1 w-full rounded-xl border border-rosa/15 bg-white px-2 py-2.5 text-center outline-none focus:border-rosa"
                   />
                 </label>
                 <div className="lg:col-span-2">

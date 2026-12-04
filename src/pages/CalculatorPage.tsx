@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { Logo } from "../components/BrandMark";
+import { NumberField } from "../components/NumberField";
 import {
   defaultPiece,
   formatBRL,
@@ -128,10 +129,10 @@ export function CalculatorPage({ embedded = false }: { embedded?: boolean }) {
               </label>
             </div>
             <div className={`mt-2.5 ${fieldGrid}`}>
-              <NumField label="Tempo no fatiador (h)" value={piece.hours} step="0.1" onChange={(value) => patchPiece("hours", value)} />
-              <NumField label="Peso (g)" value={piece.grams} step="1" onChange={(value) => patchPiece("grams", value)} />
-              <NumField label="Quantidade" value={piece.quantity} step="1" onChange={(value) => patchPiece("quantity", value)} />
-              <NumField label="Markup (×)" value={piece.markup} step="0.1" onChange={(value) => patchPiece("markup", value)} />
+              <NumField label="Tempo no fatiador (h)" value={piece.hours} onChange={(value) => patchPiece("hours", value)} />
+              <NumField label="Peso (g)" value={piece.grams} onChange={(value) => patchPiece("grams", value)} />
+              <NumField label="Quantidade" value={piece.quantity} onChange={(value) => patchPiece("quantity", value)} />
+              <NumField label="Multiplicar o custo por (×)" value={piece.markup} onChange={(value) => patchPiece("markup", value)} />
             </div>
 
             <details open className="mt-3 border-t border-dashed border-rosa/20 pt-2.5">
@@ -155,7 +156,6 @@ export function CalculatorPage({ embedded = false }: { embedded?: boolean }) {
                 <NumField
                   label="Falhas (%)"
                   value={workshop.failurePercent}
-                  step="1"
                   onChange={(value) => patchWorkshop({ failurePercent: value })}
                 />
               </div>
@@ -178,10 +178,9 @@ export function CalculatorPage({ embedded = false }: { embedded?: boolean }) {
                 <NumField
                   label="Vida útil (meses)"
                   value={workshop.printerLifeMonths}
-                  step="1"
                   onChange={(value) => patchWorkshop({ printerLifeMonths: value })}
                 />
-                <NumField label="Potência A1 (W)" value={workshop.watts} step="1" onChange={(value) => patchWorkshop({ watts: value })} />
+                <NumField label="Potência A1 (W)" value={workshop.watts} onChange={(value) => patchWorkshop({ watts: value })} />
                 <NumField
                   label="Energia (R$/kWh)"
                   value={workshop.energyBrlPerKwh}
@@ -229,7 +228,6 @@ export function CalculatorPage({ embedded = false }: { embedded?: boolean }) {
                 <NumField
                   label="Taxa %"
                   value={workshop.mercadoPago.percent}
-                  step="0.1"
                   onChange={(value) => patchMercadoPago({ percent: value })}
                 />
                 <NumField
@@ -286,7 +284,7 @@ export function CalculatorPage({ embedded = false }: { embedded?: boolean }) {
                   </tr>
                   <tr>
                     <td className="pt-1">
-                      × markup {markupLabel} × {qtyLabel} un.
+                      × {markupLabel} (multiplicador) × {qtyLabel} un.
                     </td>
                     <td className="pt-1 text-right font-bold tabular-nums">{formatBRL(price.price)}</td>
                   </tr>
@@ -309,27 +307,15 @@ function NumField({
   label,
   value,
   onChange,
-  step = "0.01",
 }: {
   label: string;
   value: number;
   onChange: (value: number) => void;
-  step?: string;
 }) {
   return (
     <label className="flex flex-col justify-end text-xs font-medium leading-4 text-muted">
       {label}
-      <input
-        type="number"
-        inputMode="decimal"
-        step={step}
-        value={Number.isFinite(value) ? value : 0}
-        onChange={(event) => {
-          const next = event.target.value === "" ? 0 : Number(event.target.value);
-          onChange(Number.isFinite(next) ? next : 0);
-        }}
-        className={inputClass}
-      />
+      <NumberField value={value} onValue={onChange} emptyAs={0} inputMode="decimal" className={inputClass} />
     </label>
   );
 }

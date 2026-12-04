@@ -163,6 +163,8 @@ check("front-end não tem service_role", serviceRole === "", serviceRole);
 check("segredo do Melhor Envio continua no servidor", read("../api/_lib/me.js").includes("ME_CLIENT_SECRET"));
 check("biblioteca continua pública para o admin", read("../supabase/quote_library.sql").includes("using (true)"));
 check("conta do ERP continua restrita à operadora", read("../supabase/erp_quotes.sql").includes("erp_is_operator"));
+const sync = read("../src/lib/erpQuotes.ts").split("async function syncOperator")[1] ?? "";
+check("a conta não copia a biblioteca sozinha", !sync.includes("adoptLibraryQuotes"));
 
 if (failed > 0) {
   console.error(`${failed} falha(s)`);

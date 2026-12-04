@@ -11,7 +11,7 @@ import {
   type QuoteDraftStatus,
 } from "./quoteDrafts";
 import { emptyShippingState, type ShippingState } from "./melhorEnvio";
-import { listQuoteLibrary, type QuoteLibraryItem } from "./quoteLibrary";
+import { type QuoteLibraryItem } from "./quoteLibrary";
 import { quoteTotal, type QuoteData } from "./quotePdf";
 import { getSupabase } from "./store";
 
@@ -43,7 +43,6 @@ const DATE_ORIGINS = new Set<DateOrigin>([
 ]);
 
 let cloudState: QuoteCloudState = "local";
-let libraryAdopted = false;
 let queue: Promise<void> = Promise.resolve();
 
 export class ErpQuotesMissing extends Error {
@@ -323,14 +322,6 @@ async function syncOperator(): Promise<void> {
   const store = createSupabaseQuoteStore(client);
   try {
     await store.list();
-    if (!libraryAdopted) {
-      try {
-        adoptLibraryQuotes(await listQuoteLibrary());
-        libraryAdopted = true;
-      } catch (libraryError) {
-        console.warn("[erp_quotes] biblioteca", libraryError);
-      }
-    }
     await runQuoteSync(store);
     cloudState = "banco";
   } catch (err) {

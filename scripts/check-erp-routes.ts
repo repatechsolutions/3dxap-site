@@ -166,6 +166,51 @@ check("conta do ERP continua restrita à operadora", read("../supabase/erp_quote
 const sync = read("../src/lib/erpQuotes.ts").split("async function syncOperator")[1] ?? "";
 check("a conta não copia a biblioteca sozinha", !sync.includes("adoptLibraryQuotes"));
 
+const printer = read("../src/lib/melhorEnvio.ts");
+check(
+  "Elgin não abre aba em 127.0.0.1",
+  !printer.includes("window.open") && !printer.includes("/bridge") && !printer.includes("location"),
+);
+check("Elgin fala por fetch com tempo limite", printer.includes("AbortController"));
+
+const shippingSrc = read("../src/components/ShippingPanel.tsx");
+const shippingMount = shippingSrc.slice(
+  shippingSrc.indexOf("useEffect(() => {"),
+  shippingSrc.indexOf("function patch"),
+);
+check(
+  "abrir o orçamento não chama o agente da Elgin",
+  shippingMount.includes("getMeConfig") && !shippingMount.includes("printerAgentHealth"),
+);
+
+const quotePdfSrc = read("../src/lib/quotePdf.ts");
+check(
+  "PDF do orçamento não navega para a Elgin",
+  !quotePdfSrc.includes("9109") &&
+    !quotePdfSrc.includes("window.open") &&
+    !/location\.(href|assign|replace)/.test(quotePdfSrc),
+);
+check("orçamento gera e imprime o PDF no navegador", quotePdfSrc.includes("export async function downloadQuotePdf") && quotePdfSrc.includes("export async function printQuotePdf"));
+
+const builder = read("../src/components/QuoteBuilder.tsx");
+check("botão Gerar PDF continua visível", builder.includes("Gerar PDF"));
+check("botão Imprimir do orçamento existe", builder.includes("Imprimir"));
+check("orçamento não chama a Elgin", !builder.includes("printerAgent") && !builder.includes("9109"));
+
+function effectBody(source: string): string {
+  const start = source.indexOf("useEffect(() => {");
+  const end = source.indexOf("}, []);", start);
+  return start >= 0 && end > start ? source.slice(start, end) : "";
+}
+const labels = read("../src/components/LabelPrintQueue.tsx");
+const shipper = read("../src/components/ShipperSettings.tsx");
+check("abrir etiquetas não consulta a Elgin", !effectBody(labels).includes("printerAgentHealth"));
+check("abrir envios não consulta a Elgin", !effectBody(shipper).includes("printerAgentHealth"));
+check(
+  "aviso da Elgin fica em português",
+  printer.includes("Impressão de etiqueta só funciona no computador com o programa da Elgin aberto."),
+);
+
 if (failed > 0) {
   console.error(`${failed} falha(s)`);
   process.exit(1);

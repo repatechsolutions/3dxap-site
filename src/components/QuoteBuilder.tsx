@@ -15,6 +15,7 @@ import { hydrateQuoteDrafts, quoteCloudState, type QuoteCloudState } from "../li
 import {
   createDefaultQuote,
   downloadQuotePdf,
+  printQuotePdf,
   emptyQuoteItem,
   formatBRL,
   lineTotal,
@@ -299,26 +300,30 @@ export function QuoteBuilder({ onStatus }: Props) {
     onStatus?.("Removido da biblioteca.");
   }
 
-  async function handleDownload() {
+  async function finishQuote(action: "file" | "print") {
     setBusy(true);
     onStatus?.("");
     try {
-      await downloadQuotePdf(quote);
+      const delivered = action === "file" ? await downloadQuotePdf(quote) : null;
+      if (action === "print") await printQuotePdf(quote);
       const saved = persist("finalized");
+      const where = cloudOn ? "na biblioteca (nuvem)" : "na biblioteca deste navegador";
+      const how =
+        action === "print"
+          ? "Impressão aberta neste navegador. Use uma impressora comum, em A4."
+          : delivered === "shared"
+            ? "PDF pronto para compartilhar. A impressão é em A4, numa impressora comum."
+            : "PDF baixado. Abra o arquivo e imprima em A4, numa impressora comum.";
       try {
         await upsertQuoteLibrary(saved.id, quote);
         await refreshLibrary();
-        onStatus?.(
-          cloudOn
-            ? "PDF baixado e salvo na biblioteca (nuvem). Use Reutilizar para outro cliente."
-            : "PDF baixado e salvo na biblioteca deste navegador.",
-        );
+        onStatus?.(`${how} Salvo ${where}.`);
       } catch (libErr) {
         await refreshLibrary();
         onStatus?.(
           libErr instanceof Error
-            ? `PDF ok. Biblioteca local salva — nuvem: ${libErr.message}`
-            : "PDF ok. Biblioteca local salva; falhou sync na nuvem.",
+            ? `${how} Biblioteca local salva — nuvem: ${libErr.message}`
+            : `${how} Biblioteca local salva; falhou sync na nuvem.`,
         );
       }
     } catch (err) {
@@ -445,7 +450,7 @@ export function QuoteBuilder({ onStatus }: Props) {
           </p>
         ) : library.length === 0 ? (
           <p className="rounded-2xl bg-olive-soft/60 px-4 py-3 text-sm text-muted ring-1 ring-olive/15">
-            Ainda vazio. Clique em <strong className="text-ink">Finalizar e baixar PDF</strong> para
+            Ainda vazio. Clique em <strong className="text-ink">Gerar PDF</strong> para
             guardar o orçamento aqui e reaproveitar depois.
           </p>
         ) : (
@@ -505,11 +510,19 @@ export function QuoteBuilder({ onStatus }: Props) {
             </button>
             <button
               type="button"
-              onClick={handleDownload}
+              onClick={() => void finishQuote("file")}
               disabled={busy}
               className="admin-btn admin-btn-primary"
             >
-              {busy ? "Gerando PDF…" : "Finalizar e baixar PDF"}
+              {busy ? "Gerando PDF…" : "Gerar PDF"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void finishQuote("print")}
+              disabled={busy}
+              className="admin-btn admin-btn-secondary"
+            >
+              Imprimir
             </button>
           </div>
         </div>

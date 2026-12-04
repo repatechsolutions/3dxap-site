@@ -9,6 +9,8 @@ export type DomainError =
   | "empty_name"
   | "empty_kit"
   | "bad_component"
+  | "duplicate_barcode"
+  | "invalid_barcode"
   | "not_operator"
   | "not_ready"
   | "password_rejected";
@@ -69,6 +71,16 @@ export type CreateInput = {
   priceCents: number;
   minQty: number;
   initialQty: number;
+  components: KitComponent[];
+};
+
+export type UpdateInput = {
+  id: string;
+  name: string;
+  kind: ItemKind;
+  priceCents: number;
+  minQty: number;
+  barcode: string;
   components: KitComponent[];
 };
 

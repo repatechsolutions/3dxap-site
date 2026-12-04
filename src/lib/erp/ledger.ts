@@ -1,11 +1,34 @@
-import { ean13FromBody } from "./ean13";
-import { StockError, type CreateInput, type Item, type MovementKind, type ScanMode, type StockItem } from "./types";
+import { ean13FromBody, isEan13 } from "./ean13";
+import {
+  StockError,
+  type CreateInput,
+  type Item,
+  type ItemKind,
+  type MovementKind,
+  type ScanMode,
+  type StockItem,
+  type UpdateInput,
+} from "./types";
 
 export function nextBarcode(seq: number): string {
   if (!Number.isInteger(seq) || seq < 1 || seq > 99999999999) {
     throw new StockError("invalid_qty");
   }
   return ean13FromBody(`2${String(seq).padStart(11, "0")}`);
+}
+
+export function autoBarcodeSeq(barcode: string): number | null {
+  if (!isEan13(barcode) || barcode[0] !== "2") return null;
+  const seq = Number(barcode.slice(1, 12));
+  if (!Number.isInteger(seq) || seq < 1 || seq > 99999999999) return null;
+  if (nextBarcode(seq) !== barcode) return null;
+  return seq;
+}
+
+export function seqAfterBarcodeClaim(seq: number, barcode: string): number {
+  const claimed = autoBarcodeSeq(barcode);
+  if (claimed === null || claimed < seq) return seq;
+  return claimed + 1;
 }
 
 export function movementForScan(
@@ -44,20 +67,46 @@ export function planAssemble(
   });
 }
 
-export function validateCreate(input: CreateInput, items: Item[]): void {
-  if (input.name.trim() === "") throw new StockError("empty_name");
-  if (input.kind !== "simples" && input.kind !== "pacote") throw new StockError("invalid_qty");
-  if (!Number.isInteger(input.priceCents) || input.priceCents < 0) throw new StockError("invalid_qty");
-  if (!Number.isInteger(input.minQty) || input.minQty < 0) throw new StockError("invalid_qty");
-  if (!Number.isInteger(input.initialQty) || input.initialQty < 0) throw new StockError("invalid_qty");
-  if (input.kind === "simples") return;
-  if (input.components.length === 0) throw new StockError("empty_kit");
-  for (const component of input.components) {
+function rejectCadastro(name: string, kind: ItemKind, priceCents: number, minQty: number): void {
+  if (name.trim() === "") throw new StockError("empty_name");
+  if (kind !== "simples" && kind !== "pacote") throw new StockError("invalid_qty");
+  if (!Number.isInteger(priceCents) || priceCents < 0) throw new StockError("invalid_qty");
+  if (!Number.isInteger(minQty) || minQty < 0) throw new StockError("invalid_qty");
+}
+
+function rejectComponents(components: UpdateInput["components"], items: Item[], selfId = ""): void {
+  if (components.length === 0) throw new StockError("empty_kit");
+  for (const component of components) {
+    if (component.componentId === selfId) throw new StockError("bad_component");
     const item = items.find((row) => row.id === component.componentId);
     if (!item || item.kind !== "simples" || !Number.isInteger(component.qty) || component.qty <= 0) {
       throw new StockError("bad_component");
     }
   }
+}
+
+export function validateCreate(input: CreateInput, items: Item[]): void {
+  rejectCadastro(input.name, input.kind, input.priceCents, input.minQty);
+  if (!Number.isInteger(input.initialQty) || input.initialQty < 0) throw new StockError("invalid_qty");
+  if (input.kind === "simples") return;
+  rejectComponents(input.components, items);
+}
+
+export function validateUpdate(input: UpdateInput, items: StockItem[]): void {
+  const current = items.find((row) => row.id === input.id);
+  if (!current) throw new StockError("invalid_qty");
+  rejectCadastro(input.name, input.kind, input.priceCents, input.minQty);
+  const barcode = input.barcode.trim();
+  if (!isEan13(barcode)) throw new StockError("invalid_barcode");
+  if (items.some((row) => row.id !== input.id && row.barcode === barcode)) {
+    throw new StockError("duplicate_barcode");
+  }
+  if (input.kind === "simples") return;
+  const usedAsUnit = items.some(
+    (row) => row.id !== input.id && row.components.some((component) => component.componentId === input.id),
+  );
+  if (usedAsUnit) throw new StockError("bad_component");
+  rejectComponents(input.components, items, input.id);
 }
 
 export type Situation = "ok" | "baixo" | "minimo" | "zerado";

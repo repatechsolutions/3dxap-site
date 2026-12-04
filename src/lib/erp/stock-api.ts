@@ -3,7 +3,9 @@ import {
   movementForScan,
   nextBarcode,
   planAssemble,
+  seqAfterBarcodeClaim,
   validateCreate,
+  validateUpdate,
   yearMonth,
 } from "./ledger";
 import {
@@ -16,6 +18,7 @@ import {
   type ScanMode,
   type Snapshot,
   type StockItem,
+  type UpdateInput,
 } from "./types";
 
 const STORAGE_KEY = "3dxap-erp-stock-v1";
@@ -115,6 +118,23 @@ const memoryApi = {
     saveState(state);
     return state.items.find((row) => row.id === item.id) ?? item;
   },
+  async updateItem(input: UpdateInput): Promise<StockItem> {
+    const state = loadState();
+    validateUpdate(input, state.items);
+    const item = state.items.find((row) => row.id === input.id);
+    if (!item) throw new StockError("invalid_qty");
+    const barcode = input.barcode.trim();
+    item.name = input.name.trim();
+    item.kind = input.kind;
+    item.priceCents = input.priceCents;
+    item.minQty = input.minQty;
+    item.barcode = barcode;
+    item.components = input.kind === "pacote" ? input.components.map((row) => ({ ...row })) : [];
+    state.seq = seqAfterBarcodeClaim(state.seq, barcode);
+    refreshBalances(state);
+    saveState(state);
+    return state.items.find((row) => row.id === item.id) ?? item;
+  },
   async scan(barcode: string, mode: ScanMode, qty: number, actorEmail: string): Promise<ScanHit> {
     const state = loadState();
     const item = state.items.find((row) => row.barcode === barcode.trim());
@@ -173,9 +193,11 @@ function mapRpcError(error: { message?: string }): StockError {
   if (message.includes("empty_kit")) return new StockError("empty_kit");
   if (message.includes("bad_component")) return new StockError("bad_component");
   if (message.includes("empty_name")) return new StockError("empty_name");
+  if (message.includes("duplicate_barcode")) return new StockError("duplicate_barcode");
+  if (message.includes("invalid_barcode")) return new StockError("invalid_barcode");
   if (message.includes("not_operator")) return new StockError("not_operator");
   if (message.includes("invalid_qty")) return new StockError("invalid_qty");
-  if (/schema cache|PGRST202|stock_snapshot|stock_create_item/i.test(message)) return new StockError("not_ready");
+  if (/schema cache|PGRST202|stock_snapshot|stock_create_item|stock_update_item/i.test(message)) return new StockError("not_ready");
   return new StockError("not_ready");
 }
 
@@ -282,6 +304,36 @@ const remoteApi = {
       components: input.components,
     };
   },
+  async updateItem(input: UpdateInput): Promise<StockItem> {
+    const client = clientOrThrow();
+    const { data, error } = await client.rpc("stock_update_item", {
+      p_id: Number(input.id),
+      p_name: input.name,
+      p_kind: input.kind,
+      p_price_cents: input.priceCents,
+      p_min_qty: input.minQty,
+      p_barcode: input.barcode,
+      p_components: input.components.map((component) => ({
+        component_id: Number(component.componentId),
+        qty: component.qty,
+      })),
+    });
+    if (error) throw mapRpcError(error);
+    const hit = asRecord(data);
+    const kind = asString(hit.kind);
+    if (kind !== "simples" && kind !== "pacote") throw new StockError("not_ready");
+    return {
+      id: asString(hit.id),
+      name: asString(hit.name),
+      kind,
+      priceCents: asNumber(hit.price_cents),
+      minQty: asNumber(hit.min_qty),
+      barcode: asString(hit.barcode),
+      active: true,
+      balance: asNumber(hit.balance),
+      components: kind === "pacote" ? input.components : [],
+    };
+  },
   async scan(barcode: string, mode: ScanMode, qty: number): Promise<ScanHit> {
     const client = clientOrThrow();
     const { data, error } = await client.rpc("stock_apply_scan", {
@@ -314,6 +366,9 @@ export const stockApi = {
   createItem(input: CreateInput, actorEmail: string): Promise<StockItem> {
     return usesMemoryStock() ? memoryApi.createItem(input, actorEmail) : remoteApi.createItem(input);
   },
+  updateItem(input: UpdateInput): Promise<StockItem> {
+    return usesMemoryStock() ? memoryApi.updateItem(input) : remoteApi.updateItem(input);
+  },
   scan(barcode: string, mode: ScanMode, qty: number, actorEmail: string): Promise<ScanHit> {
     return usesMemoryStock() ? memoryApi.scan(barcode, mode, qty, actorEmail) : remoteApi.scan(barcode, mode, qty);
   },
@@ -329,8 +384,10 @@ export function stockMessage(error: unknown): string {
   if (error.code === "empty_kit") return "O pacote precisa de uma unidade.";
   if (error.code === "bad_component") return "Escolha uma unidade já cadastrada.";
   if (error.code === "empty_name") return "Informe o nome.";
+  if (error.code === "duplicate_barcode") return "Este código já está em outro produto.";
+  if (error.code === "invalid_barcode") return "Código de barras inválido. Use um EAN-13.";
   if (error.code === "invalid_qty") return "Quantidade inválida.";
   if (error.code === "not_operator") return "Sessão sem permissão.";
-  if (error.code === "not_ready") return "Falta aplicar supabase/erp_stock.sql no Supabase.";
+  if (error.code === "not_ready") return "Falta aplicar supabase/erp_stock.sql e supabase/erp_stock_update.sql no Supabase.";
   return "Não foi possível concluir.";
 }

@@ -21,7 +21,7 @@ import { bestSeller, isLow, situation } from "@/lib/erp/ledger";
 import { LABEL_SIZES, labelSize, printLabels, type LabelSizeId } from "@/lib/erp/labels";
 import { formatBrl } from "@/lib/erp/money";
 import { stockApi, stockMessage } from "@/lib/erp/stock-api";
-import type { CreateInput, ErpUser, ScanMode, Snapshot, StockItem } from "@/lib/erp/types";
+import type { CreateInput, ErpUser, ScanMode, Snapshot, StockItem, UpdateInput } from "@/lib/erp/types";
 import { ProductDialog } from "./ProductDialog";
 
 const MODES: { id: ScanMode; label: string }[] = [
@@ -89,6 +89,7 @@ export function EstoquePage({
   const [sizeId, setSizeId] = useState<LabelSizeId>("100x150");
   const [copies, setCopies] = useState("1");
   const [assembleId, setAssembleId] = useState<string | null>(null);
+  const [editor, setEditor] = useState<StockItem | null>(null);
   const [kits, setKits] = useState("1");
   const scanRef = useRef<HTMLInputElement>(null);
 
@@ -114,7 +115,7 @@ export function EstoquePage({
   }, []);
 
   useEffect(() => {
-    if (createOpen || assembleId) return;
+    if (createOpen || assembleId || editor) return;
     const node = scanRef.current;
     const focus = () => {
       const active = document.activeElement;
@@ -127,7 +128,7 @@ export function EstoquePage({
     const onBlur = () => window.setTimeout(focus, 40);
     node?.addEventListener("blur", onBlur);
     return () => node?.removeEventListener("blur", onBlur);
-  }, [createOpen, assembleId, aba]);
+  }, [createOpen, assembleId, editor, aba]);
 
   const items = snapshot?.items ?? [];
   const selected = items.find((item) => item.id === selectedId) ?? items[0] ?? null;
@@ -172,6 +173,18 @@ export function EstoquePage({
     await reload();
     setSelectedId(created.id);
     toast.success(`${created.name} cadastrado`, { description: `Código ${created.barcode}` });
+  }
+
+  async function onUpdate(input: UpdateInput) {
+    const updated = await stockApi.updateItem(input);
+    await reload();
+    setSelectedId(updated.id);
+    toast.success(`${updated.name} atualizado`, { description: `Código ${updated.barcode}` });
+  }
+
+  function openEditor(next: StockItem) {
+    onCreateOpenChange(false);
+    setEditor(next);
   }
 
   async function onAssemble() {
@@ -330,7 +343,7 @@ export function EstoquePage({
         </TabsList>
         <TabsContent value="produtos" className="pt-4">
           <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
-            <ItemTable items={items} onSelect={setSelectedId} onAssemble={setAssembleId} />
+            <ItemTable items={items} onSelect={setSelectedId} onAssemble={setAssembleId} onEdit={openEditor} />
             <LabelCard item={selected} sizeId={sizeId} copies={copies} onSize={setSizeId} onCopies={setCopies} onPrint={onPrint} />
           </div>
         </TabsContent>
@@ -347,13 +360,24 @@ export function EstoquePage({
         </TabsContent>
         <TabsContent value="etiquetas" className="pt-4">
           <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
-            <ItemTable items={items} onSelect={setSelectedId} onAssemble={setAssembleId} />
+            <ItemTable items={items} onSelect={setSelectedId} onAssemble={setAssembleId} onEdit={openEditor} />
             <LabelCard item={selected} sizeId={sizeId} copies={copies} onSize={setSizeId} onCopies={setCopies} onPrint={onPrint} />
           </div>
         </TabsContent>
       </Tabs>
 
-      <ProductDialog open={createOpen} onOpenChange={onCreateOpenChange} items={items} onCreate={onCreate} />
+      <ProductDialog
+        open={createOpen || editor !== null}
+        item={createOpen ? null : editor}
+        onOpenChange={(next) => {
+          if (next) return;
+          onCreateOpenChange(false);
+          setEditor(null);
+        }}
+        items={items}
+        onCreate={onCreate}
+        onUpdate={onUpdate}
+      />
 
       <Dialog open={Boolean(assembling)} onOpenChange={(open) => { if (!open) setAssembleId(null); }}>
         <DialogContent>
@@ -388,10 +412,12 @@ function ItemTable({
   items,
   onSelect,
   onAssemble,
+  onEdit,
 }: {
   items: StockItem[];
   onSelect: (id: string) => void;
   onAssemble: (id: string) => void;
+  onEdit: (item: StockItem) => void;
 }) {
   return (
     <Card>
@@ -418,7 +444,9 @@ function ItemTable({
               {items.map((item) => (
                 <TableRow key={item.id} data-testid={`row-${item.barcode}`}>
                   <TableCell className="font-medium">
-                    {item.name}
+                    <button type="button" className="text-left hover:underline" onClick={() => onEdit(item)}>
+                      {item.name}
+                    </button>
                     {item.kind === "pacote" ? <Badge variant="outline" className="ml-2">Pacote</Badge> : null}
                   </TableCell>
                   <TableCell className="font-mono text-xs tabular-nums">{item.barcode}</TableCell>
@@ -426,7 +454,10 @@ function ItemTable({
                   <TableCell>{situationBadge(item)}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatBrl(item.priceCents)}</TableCell>
                   <TableCell className="text-right">
-                    <div className="flex justify-end gap-1">
+                    <div className="flex flex-wrap justify-end gap-1">
+                      <Button type="button" size="sm" variant="outline" data-testid={`edit-${item.barcode}`} onClick={() => onEdit(item)}>
+                        Editar
+                      </Button>
                       {item.kind === "pacote" ? (
                         <Button type="button" size="sm" variant="outline" onClick={() => onAssemble(item.id)}>Montar</Button>
                       ) : null}

@@ -74,9 +74,6 @@ export function LabelPrintQueue({ onStatus }: Props) {
 
   useEffect(() => {
     void refresh();
-    printerAgentHealth()
-      .then(() => setAgentOnline(true))
-      .catch(() => setAgentOnline(false));
   }, []);
 
   useEffect(() => {
@@ -159,7 +156,8 @@ export function LabelPrintQueue({ onStatus }: Props) {
       clearSelection();
     } catch (err) {
       setAgentOnline(false);
-      notify(err instanceof Error ? err.message : String(err));
+      const detail = err instanceof Error ? err.message : String(err);
+      notify(`${detail} Para imprimir agora, use Baixar PDF (Melhor Envio).`);
       await refresh();
     } finally {
       setBusy(false);
@@ -254,7 +252,7 @@ export function LabelPrintQueue({ onStatus }: Props) {
               agentOnline ? "bg-olive-soft text-olive" : "bg-sand/80 text-ink"
             }`}
           >
-            Elgin agent: {agentOnline == null ? "…" : agentOnline ? "online" : "offline"}
+            Elgin: {agentOnline == null ? "só ao imprimir" : agentOnline ? "online" : "offline"}
           </span>
           {agentOnline === false ? (
             <span className="rounded-full bg-sand/80 px-2.5 py-1 font-semibold text-rosa-deep">

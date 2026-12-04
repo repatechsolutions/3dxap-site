@@ -38,9 +38,6 @@ export function ShipperSettings({ onStatus }: Props) {
         setMeEnv(cfg.env || "sandbox");
       })
       .catch(() => setMeConfigured(false));
-    printerAgentHealth()
-      .then(() => setAgentOnline(true))
-      .catch(() => setAgentOnline(false));
   }, []);
 
   function setField<K extends keyof ShipperProfile>(key: K, value: ShipperProfile[K]) {
@@ -127,7 +124,7 @@ export function ShipperSettings({ onStatus }: Props) {
               agentOnline ? "bg-olive-soft text-olive" : "bg-sand/80 text-ink"
             }`}
           >
-            Agent: {agentOnline == null ? "…" : agentOnline ? `online${agentIp ? ` · ${agentIp}` : ""}` : "offline"}
+            Agent: {agentOnline == null ? "não testado" : agentOnline ? `online${agentIp ? ` · ${agentIp}` : ""}` : "offline"}
           </span>
         </div>
 

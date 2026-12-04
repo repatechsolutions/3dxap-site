@@ -588,6 +588,58 @@ function stampQuoteSheet(captured: HTMLCanvasElement, logo: HTMLImageElement | n
   return sheet;
 }
 
+async function deliverQuotePdfFile(blob: Blob, filename: string): Promise<"shared" | "downloaded"> {
+  const file = new File([blob], filename, { type: "application/pdf" });
+  if (typeof navigator.share === "function" && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: "Orçamento 3DXAP" });
+      return "shared";
+    } catch {
+      // A folha de compartilhar fechou ou o gesto expirou. O arquivo ainda baixa.
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.rel = "noopener";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  return "downloaded";
+}
+
+function printPdfInPage(blob: Blob): Promise<void> {
+  const url = URL.createObjectURL(blob);
+  const frame = document.createElement("iframe");
+  frame.title = "Impressão do orçamento";
+  frame.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
+  frame.src = url;
+  document.body.appendChild(frame);
+  return new Promise((resolve, reject) => {
+    let started = false;
+    const go = () => {
+      if (started) return;
+      started = true;
+      const view = frame.contentWindow;
+      if (!view) {
+        reject(new Error("Não foi possível abrir a impressão. Use Gerar PDF e imprima o arquivo em A4."));
+        return;
+      }
+      view.focus();
+      view.print();
+      resolve();
+    };
+    frame.onload = () => go();
+    window.setTimeout(go, 700);
+    window.setTimeout(() => {
+      frame.remove();
+      URL.revokeObjectURL(url);
+    }, 60000);
+  });
+}
+
 function extractQuoteMarkup(fullHtml: string): { styles: string; body: string } {
   const styleMatch = fullHtml.match(/<style>([\s\S]*?)<\/style>/i);
   const styles = styleMatch?.[1] ?? "";
@@ -597,7 +649,7 @@ function extractQuoteMarkup(fullHtml: string): { styles: string; body: string } 
   return { styles, body };
 }
 
-export async function downloadQuotePdf(data: QuoteData): Promise<void> {
+async function buildQuotePdfBlob(data: QuoteData): Promise<{ blob: Blob; filename: string }> {
   if (!data.cliente.trim()) {
     throw new Error("Informe o nome do cliente.");
   }
@@ -694,8 +746,18 @@ export async function downloadQuotePdf(data: QuoteData): Promise<void> {
     }
 
     const filename = `Orcamento-3DXAP-${slugifyClient(data.cliente)}.pdf`;
-    pdf.save(filename);
+    return { blob: pdf.output("blob"), filename };
   } finally {
     host.remove();
   }
+}
+
+export async function downloadQuotePdf(data: QuoteData): Promise<"shared" | "downloaded"> {
+  const { blob, filename } = await buildQuotePdfBlob(data);
+  return deliverQuotePdfFile(blob, filename);
+}
+
+export async function printQuotePdf(data: QuoteData): Promise<void> {
+  const { blob } = await buildQuotePdfBlob(data);
+  await printPdfInPage(blob);
 }

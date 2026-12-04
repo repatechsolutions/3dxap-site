@@ -439,182 +439,79 @@ export async function fetchZpl(orderId: string) {
 export const PRINTER_AGENT_URL =
   import.meta.env?.VITE_PRINTER_AGENT_URL || "http://127.0.0.1:9109";
 
-const BRIDGE_ORIGINS = new Set([
-  "http://127.0.0.1:9109",
-  "http://localhost:9109",
-]);
-
-function isNetworkAgentError(msg: string) {
-  return /load failed|failed to fetch|networkerror|cors|private network|blocked/i.test(msg);
-}
+const AGENT_HEALTH_TIMEOUT_MS = 2500;
+const AGENT_PRINT_TIMEOUT_MS = 20000;
 
 function agentOfflineMessage() {
-  return "Nao foi possivel falar com o agent da Elgin em http://127.0.0.1:9109. No Mac: no Terminal rode `cd printer-agent && node server.mjs`. No Windows da Paula: iniciar-agent.bat. Se o Safari bloquear, o admin abre uma janela-ponte — permita o pop-up.";
+  return "Impressão de etiqueta só funciona no computador com o programa da Elgin aberto.";
 }
 
-/** Abre a ponte HTTP local (funciona no Safari, onde fetch HTTPS→HTTP falha). */
-function openPrinterBridge() {
-  const w = window.open(
-    `${PRINTER_AGENT_URL}/bridge`,
-    "3dxap-elgin-bridge",
-    "popup=yes,width=440,height=340",
+function agentRequestFailed(err: unknown) {
+  if (err instanceof Error && err.name === "AbortError") return true;
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    err instanceof TypeError ||
+    /load failed|failed to fetch|networkerror|cors|private network|blocked|abort/i.test(msg)
   );
-  return w;
 }
 
-function waitForBridgeReady(bridge: Window, timeoutMs = 12000) {
-  return new Promise<void>((resolve, reject) => {
-    const timer = window.setTimeout(() => {
-      window.removeEventListener("message", onMessage);
-      reject(
-        new Error(
-          "Ponte do agent nao respondeu. Confira http://127.0.0.1:9109/health e permita pop-ups.",
-        ),
-      );
-    }, timeoutMs);
-
-    function onMessage(ev: MessageEvent) {
-      if (!BRIDGE_ORIGINS.has(ev.origin)) return;
-      if (ev.data?.type === "3dxap-bridge-ready" || ev.data?.type === "3dxap-pong") {
-        window.clearTimeout(timer);
-        window.removeEventListener("message", onMessage);
-        resolve();
-      }
-    }
-
-    window.addEventListener("message", onMessage);
-    // Pedido de ping caso ready tenha passado
-    window.setTimeout(() => {
-      try {
-        bridge.postMessage({ type: "3dxap-ping" }, PRINTER_AGENT_URL);
-      } catch {
-        /* ignore */
-      }
-    }, 300);
-  });
-}
-
-async function printViaBridge(zpl: string) {
-  const bridge = openPrinterBridge();
-  if (!bridge) {
-    throw new Error(
-      "Pop-up bloqueado. Permita pop-ups para este site (ou use Chrome) e tente de novo.",
-    );
-  }
-
-  await waitForBridgeReady(bridge);
-
-  return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(() => {
-      cleanup();
-      reject(new Error("Timeout esperando impressao pela ponte. A Elgin esta ligada?"));
-    }, 90000);
-
-    function onMessage(ev: MessageEvent) {
-      if (!BRIDGE_ORIGINS.has(ev.origin)) return;
-      if (ev.data?.type !== "3dxap-print-result") return;
-      cleanup();
-      if (ev.data.ok) resolve(ev.data);
-      else reject(new Error(ev.data.error || "Falha ao imprimir via ponte."));
-    }
-
-    function cleanup() {
-      window.clearTimeout(timer);
-      window.removeEventListener("message", onMessage);
-    }
-
-    window.addEventListener("message", onMessage);
-    try {
-      bridge.postMessage({ type: "3dxap-print", zpl }, PRINTER_AGENT_URL);
-    } catch (err) {
-      cleanup();
-      reject(err instanceof Error ? err : new Error(String(err)));
-    }
-  });
-}
-
-async function healthViaBridge() {
-  const bridge = openPrinterBridge();
-  if (!bridge) {
-    throw new Error(
-      "Pop-up bloqueado. Permita pop-ups para este site (ou use Chrome) e tente de novo.",
-    );
-  }
-  await waitForBridgeReady(bridge);
+async function agentFetch(
+  path: string,
+  init: RequestInit | undefined,
+  timeoutMs: number,
+  timeoutMessage = agentOfflineMessage(),
+) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    bridge.close();
-  } catch {
-    /* ignore */
+    return await fetch(`${PRINTER_AGENT_URL}${path}`, { ...init, signal: ctrl.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") throw new Error(timeoutMessage);
+    if (agentRequestFailed(err)) throw new Error(agentOfflineMessage());
+    throw err instanceof Error ? err : new Error(String(err));
+  } finally {
+    clearTimeout(timer);
   }
-  return { ok: true, via: "bridge" };
 }
 
 export async function printerAgentHealth() {
-  try {
-    const res = await fetch(`${PRINTER_AGENT_URL}/health`);
-    if (!res.ok) throw new Error("Printer agent offline");
-    return res.json();
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (!isNetworkAgentError(msg)) {
-      throw err instanceof Error ? err : new Error(String(err));
-    }
-    // Safari bloqueia fetch HTTPS→HTTP; tenta a ponte (janela local)
-    try {
-      return await healthViaBridge();
-    } catch {
-      throw new Error(agentOfflineMessage());
-    }
-  }
+  const res = await agentFetch("/health", undefined, AGENT_HEALTH_TIMEOUT_MS);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.ok === false) throw new Error(agentOfflineMessage());
+  return data;
 }
 
-export async function printerAgentDiscover() {
-  const res = await fetch(`${PRINTER_AGENT_URL}/discover`);
-  const data = await res.json();
+export async function printerAgentDiscoverTimed(timeoutMs = 25000) {
+  const res = await agentFetch(
+    "/discover",
+    undefined,
+    timeoutMs,
+    "Busca demorou demais. Confira o Wi-Fi da Elgin e se o printer-agent está aberto no computador.",
+  );
+  const data = await res.json().catch(() => ({}));
   if (!res.ok || data.ok === false) throw new Error(data.error || "Falha ao descobrir impressora");
   return data.printer;
 }
 
-/** Discover com timeout — a varredura de rede no Windows pode demorar. */
-export async function printerAgentDiscoverTimed(timeoutMs = 25000) {
-  const result = await Promise.race([
-    printerAgentDiscover(),
-    new Promise<never>((_, reject) =>
-      window.setTimeout(
-        () =>
-          reject(
-            new Error(
-              "Busca demorou demais. Confira Wi-Fi da Elgin e se o agent esta em http://127.0.0.1:9109/health",
-            ),
-          ),
-        timeoutMs,
-      ),
-    ),
-  ]);
-  return result;
+export async function printerAgentDiscover() {
+  return printerAgentDiscoverTimed();
 }
 
 export async function printerAgentPrintZpl(zpl: string) {
   const payload = String(zpl || "").trim();
   if (!payload) throw new Error("ZPL vazio — nao ha etiqueta para imprimir.");
-  try {
-    const res = await fetch(`${PRINTER_AGENT_URL}/print`, {
+  const res = await agentFetch(
+    "/print",
+    {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ zpl: payload }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || data.ok === false) throw new Error(data.error || "Falha ao imprimir");
-    return data;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    // Erro retornado pelo agent (HTTP ok parse) — nao usar ponte
-    if (msg && !isNetworkAgentError(msg) && !(err instanceof TypeError)) {
-      throw err instanceof Error ? err : new Error(msg);
-    }
-    // Safari/Chrome bloqueando HTTPS→HTTP: imprime pela janela-ponte local
-    return printViaBridge(payload);
-  }
+    },
+    AGENT_PRINT_TIMEOUT_MS,
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.ok === false) throw new Error(data.error || "Falha ao imprimir");
+  return data;
 }
 
 /** Etiqueta minima para validar a Elgin. */

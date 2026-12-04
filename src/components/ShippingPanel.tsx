@@ -5,6 +5,8 @@ import {
   checkoutOrders,
   emptyRecipient,
   ensureOrderGenerated,
+  extractPrintUrl,
+  fetchPrintPdf,
   fetchZplTextWithRetry,
   getAuthorizeUrl,
   getMeConfig,
@@ -51,9 +53,6 @@ export function ShippingPanel({ quote, shipping, onChange, onStatus }: Props) {
         if (typeof cfg.env === "string") setMeEnv(String(cfg.env).toLowerCase());
       })
       .catch(() => setMeConfigured(false));
-    printerAgentHealth()
-      .then(() => setAgentOnline(true))
-      .catch(() => setAgentOnline(false));
   }, []);
 
   function patch(partial: Partial<ShippingState>) {
@@ -298,6 +297,7 @@ export function ShippingPanel({ quote, shipping, onChange, onStatus }: Props) {
 
       try {
         await printerAgentHealth();
+        setAgentOnline(true);
         const printed = await printerAgentPrintZpl(zpl);
         await upsertLabelArchive({
           id: String(cartId),
@@ -314,14 +314,21 @@ export function ShippingPanel({ quote, shipping, onChange, onStatus }: Props) {
           `Etiqueta gerada, arquivada e enviada à Elgin (${printed.printedOn?.ip || "rede local"}).`,
         );
       } catch (printErr) {
-        const blob = new Blob([zpl], { type: "text/plain" });
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = `etiqueta-${quote.numero || cartId}.zpl`;
-        a.click();
-        onStatus?.(
-          `Etiqueta arquivada na fila. Agent offline — ZPL baixado. ${printErr instanceof Error ? printErr.message : ""}`,
-        );
+        setAgentOnline(false);
+        const detail = printErr instanceof Error ? printErr.message : String(printErr);
+        let browser =
+          " A etiqueta ficou na fila. Use Baixar PDF (Melhor Envio) para imprimir pelo navegador.";
+        try {
+          const result = await fetchPrintPdf([String(cartId)]);
+          const url = extractPrintUrl(result.data);
+          if (url && !/127\.0\.0\.1|localhost:9109/.test(url)) {
+            const opened = window.open(url, "_blank", "noopener,noreferrer");
+            if (opened) browser = " O PDF da etiqueta foi aberto para imprimir pelo navegador.";
+          }
+        } catch {
+          /* o aviso da Elgin continua valendo */
+        }
+        onStatus?.(`${detail}${browser}`);
       }
     } catch (err) {
       let msg = err instanceof Error ? err.message : String(err);
@@ -386,7 +393,7 @@ export function ShippingPanel({ quote, shipping, onChange, onStatus }: Props) {
               agentOnline ? "bg-olive-soft text-olive" : "bg-sand/80 text-ink"
             }`}
           >
-            Elgin agent: {agentOnline == null ? "…" : agentOnline ? "online" : "offline"}
+            Elgin agent: {agentOnline == null ? "não verificado" : agentOnline ? "online" : "offline"}
           </span>
           <span className="rounded-full bg-blush px-2.5 py-1 font-semibold text-rosa-deep">
             Status: {shipping.status}

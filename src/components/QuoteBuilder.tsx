@@ -381,11 +381,11 @@ export function QuoteBuilder({ onStatus }: Props) {
   return (
     <div className="space-y-6">
       <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-rosa/10 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
           <button
             type="button"
             onClick={() => setDraftsOpen((v) => !v)}
-            className="min-w-0 flex-1 rounded-2xl text-left outline-none transition hover:bg-cream/60 focus-visible:ring-2 focus-visible:ring-rosa/30"
+            className="min-w-0 rounded-2xl text-left outline-none transition hover:bg-cream/60 focus-visible:ring-2 focus-visible:ring-rosa/30 sm:flex-1"
             aria-expanded={draftsOpen}
           >
             <h2 className="font-display text-2xl font-semibold text-ink">
@@ -412,7 +412,7 @@ export function QuoteBuilder({ onStatus }: Props) {
           <button
             type="button"
             onClick={startNew}
-            className="admin-btn admin-btn-primary"
+            className="admin-btn admin-btn-primary self-start"
           >
             + Novo orçamento
           </button>
@@ -459,7 +459,7 @@ export function QuoteBuilder({ onStatus }: Props) {
       </div>
 
       <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-rosa/10 sm:p-6">
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="mb-4 flex flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
           <div>
             <h2 className="font-display text-2xl font-semibold text-ink">
               Biblioteca de orçamentos
@@ -477,7 +477,7 @@ export function QuoteBuilder({ onStatus }: Props) {
           <button
             type="button"
             onClick={() => void refreshLibrary()}
-            className="admin-btn admin-btn-secondary admin-btn-sm"
+            className="admin-btn admin-btn-secondary admin-btn-sm self-start"
           >
             Atualizar
           </button>

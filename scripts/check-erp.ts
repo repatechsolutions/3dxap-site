@@ -9,8 +9,8 @@ import {
   RGBLuminanceSource,
 } from "@zxing/library";
 import { ean13CheckDigit, ean13FromBody, ean13Modules, isEan13 } from "../src/lib/erp/ean13.ts";
-import { movementForScan, nextBarcode, planAssemble, situation } from "../src/lib/erp/ledger.ts";
-import { StockError } from "../src/lib/erp/types.ts";
+import { autoBarcodeSeq, movementForScan, nextBarcode, planAssemble, seqAfterBarcodeClaim, situation, validateUpdate } from "../src/lib/erp/ledger.ts";
+import { StockError, type StockItem } from "../src/lib/erp/types.ts";
 
 let failed = 0;
 
@@ -38,6 +38,34 @@ check("código de mercado 4006381333931", isEan13("4006381333931"));
 check("dígito errado rejeitado", !isEan13("2000000000016"));
 check("primeiro sequencial", nextBarcode(1) === "2000000000015");
 check("segundo sequencial", nextBarcode(2) === "2000000000022");
+check("sequência do primeiro código", autoBarcodeSeq("2000000000015") === 1);
+check("EAN de mercado não consome a sequência", autoBarcodeSeq("4006381333931") === null);
+check("código futuro avança a sequência", seqAfterBarcodeClaim(3, nextBarcode(5)) === 6);
+check("código passado não recua a sequência", seqAfterBarcodeClaim(3, nextBarcode(1)) === 3);
+check("próximo código também é reservado", seqAfterBarcodeClaim(3, nextBarcode(3)) === 4);
+
+function stockItem(id: string, barcode: string, name: string): StockItem {
+  return { id, name, kind: "simples", priceCents: 100, minQty: 0, barcode, active: true, balance: 4, components: [] };
+}
+const mini = stockItem("a", nextBarcode(1), "MINI JESUS");
+const outro = stockItem("b", nextBarcode(2), "Outro");
+expectThrow(
+  "código repetido na edição",
+  () => validateUpdate({ id: "a", name: "MINI JESUS", kind: "simples", priceCents: 950, minQty: 2, barcode: outro.barcode, components: [] }, [mini, outro]),
+  "duplicate_barcode",
+);
+expectThrow(
+  "código inválido na edição",
+  () => validateUpdate({ id: "a", name: "MINI JESUS", kind: "simples", priceCents: 950, minQty: 2, barcode: "2000000000016", components: [] }, [mini]),
+  "invalid_barcode",
+);
+check(
+  "edição do próprio código passa",
+  (() => {
+    validateUpdate({ id: "a", name: "MINI JESUS", kind: "simples", priceCents: 950, minQty: 2, barcode: mini.barcode, components: [] }, [mini, outro]);
+    return true;
+  })(),
+);
 check("barras têm 95 módulos", ean13Modules("2000000000015").length === 95);
 
 function raster(code: string) {
@@ -90,6 +118,7 @@ check("situação no mínimo", situation(8, 8) === "minimo");
 check("situação ok", situation(9, 8) === "ok");
 
 const sql = readFileSync(new URL("../supabase/erp_stock.sql", import.meta.url), "utf8");
+const updateSql = readFileSync(new URL("../supabase/erp_stock_update.sql", import.meta.url), "utf8");
 const db = new PGlite();
 await db.exec(`
   create schema if not exists auth;
@@ -106,6 +135,7 @@ await db.exec(`
   do $$ begin create role anon; exception when duplicate_object then null; end $$;
 `);
 await db.exec(sql);
+await db.exec(updateSql);
 await db.query("select set_config('erp.email', 'pcristinapacheco@gmail.com', false)");
 
 const digit = await db.query<{ digit: string }>("select public.ean13_check_digit('200000000001') as digit");
@@ -154,6 +184,63 @@ const pack = rows.find((row) => row.kind === "pacote");
 check("saldo da unidade depois da montagem é 1", unit?.balance === 1);
 check("saldo do pacote é 2", pack?.balance === 2);
 
+const beforeMoves = await db.query<{ n: number }>("select count(*)::int as n from public.stock_movements where item_id = 1");
+const beforeBal = await db.query<{ balance: number }>("select public.stock_balance_of(1) as balance");
+const renamed = await db.query<{ item: { name: string; price_cents: number; balance: number; barcode: string } }>(
+  "select public.stock_update_item(1, 'MINI JESUS', 'simples', 950, 2, $1, '[]'::jsonb) as item",
+  [item?.barcode],
+);
+const renamedItem = renamed.rows[0]?.item;
+check("edição troca nome e preço", renamedItem?.name === "MINI JESUS" && renamedItem?.price_cents === 950);
+check("edição não muda o saldo", renamedItem?.balance === beforeBal.rows[0]?.balance);
+const afterMoves = await db.query<{ n: number }>("select count(*)::int as n from public.stock_movements where item_id = 1");
+check("edição não grava movimento", afterMoves.rows[0]?.n === beforeMoves.rows[0]?.n);
+
+let duplicate = false;
+try {
+  await db.query(
+    "select public.stock_update_item(1, 'MINI JESUS', 'simples', 950, 2, $1, '[]'::jsonb)",
+    [kit.rows[0]?.item.barcode],
+  );
+} catch (error) {
+  duplicate = String(error).includes("duplicate_barcode");
+}
+check("edição recusa código duplicado", duplicate);
+
+const claimed = nextBarcode(4);
+const moved = await db.query<{ item: { barcode: string } }>(
+  "select public.stock_update_item(1, 'MINI JESUS', 'simples', 950, 2, $1, '[]'::jsonb) as item",
+  [claimed],
+);
+check("edição aceita outro EAN", moved.rows[0]?.item.barcode === claimed);
+const third = await db.query<{ item: { barcode: string } }>(
+  "select public.stock_create_item('Outro', 'simples', 100, 0, 0, '[]'::jsonb) as item",
+);
+check("próximo EAN pula o código editado", third.rows[0]?.item.barcode === nextBarcode(5));
+
+await db.exec("grant authenticated to current_user");
+const priv = await db.query<{ allowed: boolean }>(
+  "select has_table_privilege('authenticated', 'public.stock_items', 'update') as allowed",
+);
+check("authenticated não tem UPDATE em stock_items", priv.rows[0]?.allowed === false);
+await db.exec("set role authenticated");
+let direct = false;
+try {
+  await db.query("update public.stock_items set name = 'invasão' where id = 1");
+} catch (error) {
+  direct = /permission denied|42501/i.test(String(error));
+}
+check("UPDATE direto é negado", direct);
+const viaRpc = await db.query<{ item: { name: string; balance: number } }>(
+  "select public.stock_update_item(1, 'MINI JESUS', 'simples', 950, 2, $1, '[]'::jsonb) as item",
+  [claimed],
+);
+check(
+  "RPC de edição funciona para o operador",
+  viaRpc.rows[0]?.item.name === "MINI JESUS" && viaRpc.rows[0]?.item.balance === beforeBal.rows[0]?.balance,
+);
+await db.exec("reset role");
+
 await db.query("select set_config('erp.email', 'outra@example.com', false)");
 let denied = false;
 try {
@@ -162,6 +249,16 @@ try {
   denied = String(error).includes("not_operator");
 }
 check("e-mail fora da lista não lê o estoque", denied);
+let updateDenied = false;
+try {
+  await db.query(
+    "select public.stock_update_item(1, 'MINI JESUS', 'simples', 950, 2, $1, '[]'::jsonb)",
+    [claimed],
+  );
+} catch (error) {
+  updateDenied = String(error).includes("not_operator");
+}
+check("e-mail fora da lista não edita o cadastro", updateDenied);
 
 await db.close();
 

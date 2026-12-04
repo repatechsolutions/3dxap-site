@@ -588,26 +588,52 @@ function stampQuoteSheet(captured: HTMLCanvasElement, logo: HTMLImageElement | n
   return sheet;
 }
 
-async function deliverQuotePdfFile(blob: Blob, filename: string): Promise<"shared" | "downloaded"> {
-  const file = new File([blob], filename, { type: "application/pdf" });
-  if (typeof navigator.share === "function" && navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: "Orçamento 3DXAP" });
-      return "shared";
-    } catch {
-      // A folha de compartilhar fechou ou o gesto expirou. O arquivo ainda baixa.
-    }
-  }
+function shareQuoteOnThisDevice(): boolean {
+  if (!window.matchMedia("(pointer: coarse)").matches) return false;
+  const hints = navigator as Navigator & { userAgentData?: { mobile?: boolean } };
+  if (hints.userAgentData?.mobile) return true;
+  return /Android|iPhone|iPad|Mobile/.test(navigator.userAgent);
+}
+
+function saveQuotePdf(blob: Blob, filename: string, openTab: boolean): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
+  if (openTab) a.target = "_blank";
   a.rel = "noopener";
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  window.setTimeout(() => URL.revokeObjectURL(url), openTab ? 60_000 : 2_000);
+}
+
+async function deliverQuotePdfFile(blob: Blob, filename: string): Promise<"shared" | "downloaded"> {
+  const onDevice = shareQuoteOnThisDevice();
+  if (onDevice && typeof navigator.share === "function") {
+    try {
+      const file = new File([blob], filename, { type: "application/pdf" });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: "Orçamento 3DXAP" });
+        return "shared";
+      }
+    } catch (error) {
+      if (seriousShareFailure(error)) throw error;
+    }
+  }
+  saveQuotePdf(blob, filename, onDevice);
   return "downloaded";
+}
+
+function seriousShareFailure(error: unknown): boolean {
+  if (error instanceof TypeError) return false;
+  if (!(error instanceof DOMException)) return true;
+  return (
+    error.name !== "AbortError" &&
+    error.name !== "NotAllowedError" &&
+    error.name !== "DataError" &&
+    error.name !== "InvalidStateError"
+  );
 }
 
 function printPdfInPage(blob: Blob): Promise<void> {

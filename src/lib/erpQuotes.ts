@@ -67,6 +67,13 @@ export function quoteTableMissing(error: { code?: string; message?: string } | n
   return error.code === "PGRST205" || /erp_quotes|schema cache/i.test(error.message ?? "");
 }
 
+const ERP_QUOTE_UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function erpQuoteIdAccepted(id: string): boolean {
+  return ERP_QUOTE_UUID.test(id);
+}
+
 function timeValue(iso: string): number {
   const value = Date.parse(iso);
   return Number.isFinite(value) ? value : 0;
@@ -260,6 +267,7 @@ function createSupabaseQuoteStore(client: SupabaseClient): QuoteStore {
         .filter((draft): draft is QuoteDraft => Boolean(draft));
     },
     async insert(draft) {
+      if (!erpQuoteIdAccepted(draft.id)) return;
       const { error } = await client.from("erp_quotes").insert({
         id: draft.id,
         numero: draft.data.numero || "",
@@ -274,6 +282,7 @@ function createSupabaseQuoteStore(client: SupabaseClient): QuoteStore {
       if (error) throw new Error(error.message);
     },
     async update(draft) {
+      if (!erpQuoteIdAccepted(draft.id)) return;
       const { error } = await client
         .from("erp_quotes")
         .update({
@@ -287,6 +296,7 @@ function createSupabaseQuoteStore(client: SupabaseClient): QuoteStore {
       if (error) throw new Error(error.message);
     },
     async remove(id) {
+      if (!erpQuoteIdAccepted(id)) return;
       const { error } = await client.from("erp_quotes").delete().eq("id", id);
       if (quoteTableMissing(error)) throw new ErpQuotesMissing();
       if (error) throw new Error(error.message);

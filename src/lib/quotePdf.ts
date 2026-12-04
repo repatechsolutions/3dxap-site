@@ -514,11 +514,15 @@ const WATERMARK_OPACITY = 0.1;
 const WATERMARK_WIDTH_RATIO = 0.68;
 
 const LOGO_CANDIDATES = [
+  { path: "/logo-3dxap-erp.png", transparent: true },
   { path: "/logo-3dxap-transparent.png", transparent: true },
   { path: "/logo-3dxap-quote.png", transparent: false },
   { path: "/logo-3dxap.png", transparent: false },
   { path: "/logo.png", transparent: false },
 ] as const;
+
+/** Marca d'água já gravada com alpha 0,1. O carimbo usa opacidade 1 para não esmaecer de novo. */
+const WATERMARK_PATH = "/logo-3dxap-watermark.png";
 
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -543,6 +547,16 @@ async function loadLogoDataUrl(): Promise<{ dataUrl: string; transparent: boolea
   return { dataUrl: `${window.location.origin}/logo-3dxap.png`, transparent: false };
 }
 
+async function loadOptionalDataUrl(path: string): Promise<string | null> {
+  try {
+    const res = await fetch(`${window.location.origin}${path}`, { cache: "force-cache" });
+    if (!res.ok) return null;
+    return blobToDataUrl(await res.blob());
+  } catch {
+    return null;
+  }
+}
+
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
@@ -553,7 +567,11 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 /** Creme + logo centralizada, em cada página, e o conteúdo por cima. */
-function stampQuoteSheet(captured: HTMLCanvasElement, logo: HTMLImageElement | null): HTMLCanvasElement {
+function stampQuoteSheet(
+  captured: HTMLCanvasElement,
+  logo: HTMLImageElement | null,
+  opacity = WATERMARK_OPACITY,
+): HTMLCanvasElement {
   const scale = captured.width / QUOTE_PAGE_WIDTH;
   const sliceH = Math.max(1, Math.round(QUOTE_PAGE_HEIGHT * scale));
   const slack = Math.round(8 * scale);
@@ -577,7 +595,7 @@ function stampQuoteSheet(captured: HTMLCanvasElement, logo: HTMLImageElement | n
     ctx.fillRect(0, y, sheet.width, sliceH);
     if (!logo || logoH <= 0) continue;
     ctx.save();
-    ctx.globalAlpha = WATERMARK_OPACITY;
+    ctx.globalAlpha = opacity;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(logo, (sheet.width - logoW) / 2, y + (sliceH - logoH) / 2, logoW, logoH);
@@ -739,8 +757,13 @@ async function buildQuotePdfBlob(data: QuoteData): Promise<{ blob: Blob; filenam
       height: page.scrollHeight || QUOTE_PAGE_HEIGHT,
       windowWidth: QUOTE_PAGE_WIDTH,
     });
-    const watermark = logo.transparent ? await loadImage(logo.dataUrl).catch(() => null) : null;
-    const canvas = stampQuoteSheet(captured, watermark);
+    const bakedWatermark = await loadOptionalDataUrl(WATERMARK_PATH);
+    const watermark = bakedWatermark
+      ? await loadImage(bakedWatermark).catch(() => null)
+      : logo.transparent
+        ? await loadImage(logo.dataUrl).catch(() => null)
+        : null;
+    const canvas = stampQuoteSheet(captured, watermark, bakedWatermark && watermark ? 1 : WATERMARK_OPACITY);
 
     if (!canvas.width || !canvas.height) {
       throw new Error("Falha ao renderizar o PDF (canvas vazio).");

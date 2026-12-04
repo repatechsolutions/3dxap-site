@@ -8,7 +8,7 @@ const PIXEL = devices["Pixel 7"];
 
 type ShareWindow = Window & { __shareCalls: number };
 
-async function stubShare(page: Page, outcome: "ok" | "cancel") {
+async function stubShare(page: Page, outcome: "ok" | "cancel" | "deny" | "boom") {
   await page.addInitScript((mode) => {
     const host = window as ShareWindow;
     host.__shareCalls = 0;
@@ -18,6 +18,8 @@ async function stubShare(page: Page, outcome: "ok" | "cancel") {
       value: async () => {
         host.__shareCalls += 1;
         if (mode === "cancel") throw new DOMException("The user aborted a request.", "AbortError");
+        if (mode === "deny") throw new DOMException("Permission denied.", "NotAllowedError");
+        if (mode === "boom") throw new Error("falha interna");
       },
     });
     Object.defineProperty(navigator, "canShare", {
@@ -67,12 +69,9 @@ function watchDownload(page: Page) {
 }
 
 async function finishPdf(page: Page) {
-  await page.getByRole("button", { name: "Gerar PDF" }).click();
-  await expect
-    .poll(async () => ((await page.getByRole("status").count()) ? page.getByRole("status").innerText() : ""), {
-      timeout: 90_000,
-    })
-    .not.toBe("");
+  const button = page.getByRole("button", { name: "Gerar PDF" });
+  await button.click();
+  await expect(button).toBeEnabled({ timeout: 90_000 });
   return page.getByRole("status").innerText();
 }
 
@@ -134,6 +133,26 @@ test.describe("Android", () => {
     const status = await finishPdf(page);
     expect(status).toContain("PDF baixado.");
     expect(filename()).toBe("Orcamento-3DXAP-Rede-Tintou.pdf");
+  });
+
+  test("falha do compartilhar sem erro grave baixa o PDF", async ({ page }) => {
+    test.setTimeout(120_000);
+    await stubShare(page, "deny");
+    await openQuote(page);
+    const filename = watchDownload(page);
+    const status = await finishPdf(page);
+    expect(status).toContain("PDF baixado.");
+    expect(filename()).toBe("Orcamento-3DXAP-Rede-Tintou.pdf");
+  });
+
+  test("erro grave no compartilhar avisa e não baixa", async ({ page }) => {
+    test.setTimeout(120_000);
+    await stubShare(page, "boom");
+    await openQuote(page);
+    const filename = watchDownload(page);
+    const status = await finishPdf(page);
+    expect(status).toContain("Erro ao gerar PDF: falha interna");
+    expect(filename()).toBe("");
   });
 });
 

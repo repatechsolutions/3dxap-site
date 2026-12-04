@@ -12,6 +12,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
+import { ERP_CALCULATOR, ERP_QUOTES } from "@/lib/erp/paths";
 import type { ErpUser } from "@/lib/erp/types";
 import {
   BadgePercentIcon,
@@ -22,14 +23,15 @@ import {
   ScanBarcodeIcon,
   TicketIcon,
 } from "lucide-react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useMatch, useSearchParams } from "react-router-dom";
 
 export function AppSidebar({ user, onSignOut }: { user: ErpUser; onSignOut: () => void }) {
   const [params] = useSearchParams();
   const { pathname } = useLocation();
   const aba = params.get("aba") ?? "produtos";
   const naEstoque = pathname === "/erp" || pathname.startsWith("/erp/estoque");
-  const nosOrcamentos = pathname.startsWith("/erp/orcamentos");
+  const nosOrcamentos = pathname.startsWith(ERP_QUOTES);
+  const naCalculadora = useMatch(ERP_CALCULATOR) !== null;
   return (
     <Sidebar variant="inset" collapsible="offcanvas">
       <SidebarHeader>
@@ -84,17 +86,16 @@ export function AppSidebar({ user, onSignOut }: { user: ErpUser; onSignOut: () =
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton render={<Link to="/erp/orcamentos" />} isActive={nosOrcamentos}>
+                <SidebarMenuButton render={<Link to={ERP_QUOTES} />} isActive={nosOrcamentos}>
                   <FileTextIcon />
                   <span>Orçamentos</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
               <SidebarMenuItem>
-                <SidebarMenuButton className="pr-24" render={<Link to="/admin/calculadora" />}>
+                <SidebarMenuButton render={<Link to={ERP_CALCULATOR} />} isActive={naCalculadora}>
                   <CalculatorIcon />
                   <span>Calculadora</span>
                 </SidebarMenuButton>
-                <SidebarMenuBadge className="text-[10px] font-normal text-muted-foreground">Ainda no /admin</SidebarMenuBadge>
               </SidebarMenuItem>
               <SidebarMenuItem>
                 <SidebarMenuButton disabled className="pr-20">

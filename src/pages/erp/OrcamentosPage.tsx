@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { erpQuotePath } from "@/lib/erp/paths";
 import { quoteCloudState, type QuoteCloudState } from "@/lib/erpQuotes";
 import { formatCreationDay } from "@/lib/quoteDates";
 import { groupQuoteIndex, loadQuoteIndex, type QuoteIndexEntry } from "@/lib/quoteIndex";
@@ -13,7 +14,7 @@ import { formatBRL } from "@/lib/quotePdf";
 
 function OpenQuote({ id }: { id: string }) {
   return (
-    <Button variant="outline" size="sm" render={<Link to={`/admin?tab=quotes&orcamento=${encodeURIComponent(id)}`} />}>
+    <Button variant="outline" size="sm" render={<Link to={erpQuotePath(id)} />}>
       Abrir
     </Button>
   );

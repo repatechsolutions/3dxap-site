@@ -47,9 +47,10 @@ body:has(.erp) {
   color: var(--foreground);
 }
 
+/* O PDF do orçamento nasce em #quote-pdf-host, no body. O html2canvas não lê oklch. */
 @layer base {
   body:has(.erp),
-  body:has(.erp) * {
+  body:has(.erp) :where(*:not(#quote-pdf-host, #quote-pdf-host *)) {
     border-color: var(--border);
     outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
   }

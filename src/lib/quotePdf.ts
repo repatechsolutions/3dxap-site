@@ -173,10 +173,9 @@ export function buildQuoteHtml(data: QuoteData, logoUrl: string): string {
       padding: 42px 52px 48px;
       font-family: "Outfit", sans-serif;
       color: var(--ink);
-      background:
-        radial-gradient(ellipse 80% 40% at 0% 0%, rgba(196, 91, 134, 0.10), transparent 55%),
-        radial-gradient(ellipse 60% 35% at 100% 0%, rgba(232, 220, 200, 0.55), transparent 50%),
-        var(--cream);
+      /* Transparente de propósito: o creme e a marca d'água são pintados
+         atrás deste conteúdo, no centro de cada página. */
+      background: transparent;
       display: flex;
       flex-direction: column;
     }
@@ -227,7 +226,7 @@ export function buildQuoteHtml(data: QuoteData, logoUrl: string): string {
       display: grid;
       grid-template-columns: 1.3fr 1fr 1fr;
       gap: 10px;
-      background: var(--white);
+      background: rgba(255, 255, 255, 0.46);
       border: 1px solid rgba(196, 91, 134, 0.14);
       border-radius: 12px;
       padding: 12px 14px;
@@ -254,7 +253,7 @@ export function buildQuoteHtml(data: QuoteData, logoUrl: string): string {
       width: 100%;
       border-collapse: separate;
       border-spacing: 0;
-      background: var(--white);
+      background: transparent;
       border-radius: 12px;
       overflow: hidden;
       border: 1px solid rgba(196, 91, 134, 0.14);
@@ -277,14 +276,15 @@ export function buildQuoteHtml(data: QuoteData, logoUrl: string): string {
       font-size: 12.5px;
       border-top: 1px solid rgba(196, 91, 134, 0.10);
       vertical-align: top;
+      background: rgba(255, 255, 255, 0.42);
     }
-    #quote-page tbody tr:nth-child(even) td { background: rgba(248, 232, 239, 0.35); }
+    #quote-page tbody tr:nth-child(even) td { background: rgba(248, 232, 239, 0.5); }
     #quote-page tbody td.item { font-weight: 600; width: 28%; }
     #quote-page tbody td.desc { color: var(--muted); width: 38%; }
     #quote-page .totals { display: flex; justify-content: flex-end; margin-bottom: 16px; }
     #quote-page .totals-box {
       min-width: 250px;
-      background: var(--white);
+      background: rgba(255, 255, 255, 0.46);
       border: 1px solid rgba(196, 91, 134, 0.18);
       border-radius: 12px;
       overflow: hidden;
@@ -312,7 +312,7 @@ export function buildQuoteHtml(data: QuoteData, logoUrl: string): string {
       margin-bottom: 14px;
     }
     #quote-page .info-card {
-      background: var(--white);
+      background: rgba(255, 255, 255, 0.46);
       border: 1px solid rgba(196, 91, 134, 0.14);
       border-radius: 12px;
       padding: 12px 13px;
@@ -347,7 +347,7 @@ export function buildQuoteHtml(data: QuoteData, logoUrl: string): string {
       display: flex;
       align-items: center;
       gap: 10px;
-      background: var(--blush);
+      background: rgba(248, 232, 239, 0.72);
       border: 1px solid rgba(196, 91, 134, 0.18);
       border-radius: 10px;
       padding: 10px 12px;
@@ -507,31 +507,85 @@ async function waitForImages(root: HTMLElement): Promise<void> {
   );
 }
 
-async function loadLogoDataUrl(): Promise<string> {
-  const candidates = [
-    `${window.location.origin}/logo-3dxap-quote.png`,
-    `${window.location.origin}/logo-3dxap.png`,
-    `${window.location.origin}/logo.png`,
-  ];
+const QUOTE_PAGE_WIDTH = 794;
+const QUOTE_PAGE_HEIGHT = 1123;
+const QUOTE_SHEET = "#faf6f1";
+const WATERMARK_OPACITY = 0.1;
+const WATERMARK_WIDTH_RATIO = 0.68;
 
-  for (const url of candidates) {
+const LOGO_CANDIDATES = [
+  { path: "/logo-3dxap-transparent.png", transparent: true },
+  { path: "/logo-3dxap-quote.png", transparent: false },
+  { path: "/logo-3dxap.png", transparent: false },
+  { path: "/logo.png", transparent: false },
+] as const;
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function loadLogoDataUrl(): Promise<{ dataUrl: string; transparent: boolean }> {
+  for (const candidate of LOGO_CANDIDATES) {
     try {
-      const res = await fetch(url, { cache: "force-cache" });
+      const res = await fetch(`${window.location.origin}${candidate.path}`, { cache: "force-cache" });
       if (!res.ok) continue;
-      const blob = await res.blob();
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(reader.error);
-        reader.readAsDataURL(blob);
-      });
-      return dataUrl;
+      return { dataUrl: await blobToDataUrl(await res.blob()), transparent: candidate.transparent };
     } catch {
-      // try next
+      // tenta a próxima
     }
   }
 
-  return `${window.location.origin}/logo-3dxap.png`;
+  return { dataUrl: `${window.location.origin}/logo-3dxap.png`, transparent: false };
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("Não foi possível ler a logo."));
+    image.src = src;
+  });
+}
+
+/** Creme + logo centralizada, em cada página, e o conteúdo por cima. */
+function stampQuoteSheet(captured: HTMLCanvasElement, logo: HTMLImageElement | null): HTMLCanvasElement {
+  const scale = captured.width / QUOTE_PAGE_WIDTH;
+  const sliceH = Math.max(1, Math.round(QUOTE_PAGE_HEIGHT * scale));
+  const slack = Math.round(8 * scale);
+  let pages = Math.floor(captured.height / sliceH);
+  const remainder = captured.height - pages * sliceH;
+  if (pages < 1 || remainder > slack) pages += 1;
+
+  const sheet = document.createElement("canvas");
+  sheet.width = captured.width;
+  sheet.height = pages * sliceH;
+  const ctx = sheet.getContext("2d");
+  if (!ctx) return captured;
+
+  const logoW = Math.round(sheet.width * WATERMARK_WIDTH_RATIO);
+  const logoH =
+    logo && logo.naturalWidth > 0 ? Math.round(logoW * (logo.naturalHeight / logo.naturalWidth)) : 0;
+
+  for (let page = 0; page < pages; page += 1) {
+    const y = page * sliceH;
+    ctx.fillStyle = QUOTE_SHEET;
+    ctx.fillRect(0, y, sheet.width, sliceH);
+    if (!logo || logoH <= 0) continue;
+    ctx.save();
+    ctx.globalAlpha = WATERMARK_OPACITY;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(logo, (sheet.width - logoW) / 2, y + (sliceH - logoH) / 2, logoW, logoH);
+    ctx.restore();
+  }
+
+  ctx.drawImage(captured, 0, 0);
+  return sheet;
 }
 
 function extractQuoteMarkup(fullHtml: string): { styles: string; body: string } {
@@ -556,8 +610,8 @@ export async function downloadQuotePdf(data: QuoteData): Promise<void> {
     import("jspdf"),
   ]);
 
-  const logoUrl = await loadLogoDataUrl();
-  const fullHtml = buildQuoteHtml(data, logoUrl);
+  const logo = await loadLogoDataUrl();
+  const fullHtml = buildQuoteHtml(data, logo.dataUrl);
   const { styles, body } = extractQuoteMarkup(fullHtml);
 
   if (!body) {
@@ -597,16 +651,18 @@ export async function downloadQuotePdf(data: QuoteData): Promise<void> {
     await document.fonts?.ready.catch(() => undefined);
     await new Promise((r) => setTimeout(r, 200));
 
-    const canvas = await html2canvas(page, {
+    const captured = await html2canvas(page, {
       scale: 2,
       useCORS: true,
       allowTaint: true,
-      backgroundColor: "#faf6f1",
+      backgroundColor: null,
       logging: false,
-      width: page.scrollWidth || 794,
-      height: page.scrollHeight || 1123,
-      windowWidth: 794,
+      width: page.scrollWidth || QUOTE_PAGE_WIDTH,
+      height: page.scrollHeight || QUOTE_PAGE_HEIGHT,
+      windowWidth: QUOTE_PAGE_WIDTH,
     });
+    const watermark = logo.transparent ? await loadImage(logo.dataUrl).catch(() => null) : null;
+    const canvas = stampQuoteSheet(captured, watermark);
 
     if (!canvas.width || !canvas.height) {
       throw new Error("Falha ao renderizar o PDF (canvas vazio).");

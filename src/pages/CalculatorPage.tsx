@@ -19,14 +19,14 @@ const fieldGrid = "grid grid-cols-2 items-end gap-x-2.5 gap-y-3 md:grid-cols-4";
 const inputClass =
   "mt-1 w-full rounded-xl border border-rosa/15 bg-cream px-3 py-2 text-[15px] font-normal text-ink outline-none focus:border-rosa";
 
-export function CalculatorPage() {
+export function CalculatorPage({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate();
   const [piece, setPiece] = useState<PieceInput>(defaultPiece);
   const [workshop, setWorkshop] = useState<WorkshopConfig>(() => loadWorkshop(localStorage));
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  if (sessionStorage.getItem(AUTH_KEY) !== "1") {
+  if (!embedded && sessionStorage.getItem(AUTH_KEY) !== "1") {
     return <Navigate to="/admin" replace />;
   }
 
@@ -73,28 +73,30 @@ export function CalculatorPage() {
   const qtyLabel = price.quantity.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 
   return (
-    <div className="min-h-screen pb-12">
-      <header className="border-b border-rosa/10 bg-white/80 backdrop-blur">
-        <div className="mx-auto flex w-[min(1100px,calc(100%-1.5rem))] flex-wrap items-center justify-between gap-3 py-3.5">
-          <div className="flex items-center gap-3.5">
-            <Logo height={46} />
-            <div>
-              <h1 className="font-display text-3xl font-semibold leading-none text-ink">Calculadora de preço</h1>
-              <p className="mt-1 text-[13px] text-muted">Painel 3DXAP · nova página separada do orçamento</p>
+    <div className={embedded ? undefined : "min-h-screen pb-12"}>
+      {embedded ? null : (
+        <header className="border-b border-rosa/10 bg-white/80 backdrop-blur">
+          <div className="mx-auto flex w-[min(1100px,calc(100%-1.5rem))] flex-wrap items-center justify-between gap-3 py-3.5">
+            <div className="flex items-center gap-3.5">
+              <Logo height={46} />
+              <div>
+                <h1 className="font-display text-3xl font-semibold leading-none text-ink">Calculadora de preço</h1>
+                <p className="mt-1 text-[13px] text-muted">Painel 3DXAP · nova página separada do orçamento</p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Link to="/admin" className="admin-btn admin-btn-secondary">
+                ← Voltar ao painel
+              </Link>
+              <button type="button" onClick={logout} className="admin-btn admin-btn-dark">
+                Sair
+              </button>
             </div>
           </div>
-          <div className="flex gap-2">
-            <Link to="/admin" className="admin-btn admin-btn-secondary">
-              ← Voltar ao painel
-            </Link>
-            <button type="button" onClick={logout} className="admin-btn admin-btn-dark">
-              Sair
-            </button>
-          </div>
-        </div>
-      </header>
+        </header>
+      )}
 
-      <main className="mx-auto w-[min(1100px,calc(100%-1.5rem))] pt-4">
+      <main className={embedded ? undefined : "mx-auto w-[min(1100px,calc(100%-1.5rem))] pt-4"}>
         <p className="mb-3.5 rounded-2xl bg-sand/70 px-3.5 py-2.5 text-[13px] text-ink ring-1 ring-rosa/10">
           A energia entra só pela impressora (potência × horas). O aluguel começa em zero porque o trabalho é em
           casa, e a conta da casa não entra no preço. Esta página não lê nem grava o orçamento.

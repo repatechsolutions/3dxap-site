@@ -132,7 +132,7 @@ export function CalculatorPage({ embedded = false }: { embedded?: boolean }) {
               <NumField label="Tempo no fatiador (h)" value={piece.hours} onChange={(value) => patchPiece("hours", value)} />
               <NumField label="Peso (g)" value={piece.grams} onChange={(value) => patchPiece("grams", value)} />
               <NumField label="Quantidade" value={piece.quantity} onChange={(value) => patchPiece("quantity", value)} />
-              <NumField label="Markup (×)" value={piece.markup} onChange={(value) => patchPiece("markup", value)} />
+              <NumField label="Multiplicar o custo por (×)" value={piece.markup} onChange={(value) => patchPiece("markup", value)} />
             </div>
 
             <details open className="mt-3 border-t border-dashed border-rosa/20 pt-2.5">
@@ -284,7 +284,7 @@ export function CalculatorPage({ embedded = false }: { embedded?: boolean }) {
                   </tr>
                   <tr>
                     <td className="pt-1">
-                      × markup {markupLabel} × {qtyLabel} un.
+                      × {markupLabel} (multiplicador) × {qtyLabel} un.
                     </td>
                     <td className="pt-1 text-right font-bold tabular-nums">{formatBRL(price.price)}</td>
                   </tr>

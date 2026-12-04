@@ -3,7 +3,6 @@ import { useSearchParams } from "react-router-dom";
 import {
   createQuoteDraft,
   draftLabel,
-  draftSummary,
   formatDraftDate,
   listQuoteDrafts,
   removeQuoteDraft,
@@ -32,6 +31,7 @@ import {
   type QuoteLibraryItem,
 } from "../lib/quoteLibrary";
 import { NumberField } from "./NumberField";
+import { QuoteMonthShelf, type QuoteShelfEntry } from "./QuoteMonthShelf";
 import { ShippingPanel } from "./ShippingPanel";
 
 type Props = {
@@ -40,6 +40,10 @@ type Props = {
 
 function updateItem(items: QuoteItem[], id: string, patch: Partial<QuoteItem>): QuoteItem[] {
   return items.map((item) => (item.id === id ? { ...item, ...patch } : item));
+}
+
+function namedItems(itens: { nome?: string }[] | undefined): number {
+  return Array.isArray(itens) ? itens.filter((item) => item?.nome?.trim()).length : 0;
 }
 
 function getFormFields(root: HTMLElement): HTMLInputElement[] {
@@ -103,6 +107,26 @@ export function QuoteBuilder({ onStatus }: Props) {
   const activeDraft = drafts.find((d) => d.id === draftId) ?? null;
   const openDrafts = drafts.filter((d) => d.status === "draft");
   const cloudOn = quoteLibraryCloudEnabled();
+  const draftShelf: QuoteShelfEntry[] = openDrafts.map((draft) => ({
+    id: draft.id,
+    cliente: draftLabel(draft),
+    numero: draft.data.numero || "",
+    itemCount: namedItems(draft.data.itens),
+    total: quoteTotal(draft.data.itens ?? []),
+    createdAt: draft.createdAt || "",
+    dateOrigin: draft.dateOrigin ?? "desconhecida",
+    active: draft.id === draftId,
+  }));
+  const libraryShelf: QuoteShelfEntry[] = library.map((item) => ({
+    id: item.id,
+    cliente: (item.cliente || item.data?.cliente || "").trim() || "Cliente sem nome",
+    numero: item.numero || item.data?.numero || "",
+    itemCount: namedItems(item.data?.itens),
+    total: quoteTotal(item.data?.itens ?? []),
+    createdAt: item.createdAt || "",
+    dateOrigin: item.dateOrigin ?? "desconhecida",
+    active: item.id === draftId,
+  }));
 
   function refreshDrafts() {
     setDrafts(listQuoteDrafts());
@@ -357,11 +381,11 @@ export function QuoteBuilder({ onStatus }: Props) {
   return (
     <div className="space-y-6">
       <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-rosa/10 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
           <button
             type="button"
             onClick={() => setDraftsOpen((v) => !v)}
-            className="min-w-0 flex-1 rounded-2xl text-left outline-none transition hover:bg-cream/60 focus-visible:ring-2 focus-visible:ring-rosa/30"
+            className="min-w-0 rounded-2xl text-left outline-none transition hover:bg-cream/60 focus-visible:ring-2 focus-visible:ring-rosa/30 sm:flex-1"
             aria-expanded={draftsOpen}
           >
             <h2 className="font-display text-2xl font-semibold text-ink">
@@ -388,7 +412,7 @@ export function QuoteBuilder({ onStatus }: Props) {
           <button
             type="button"
             onClick={startNew}
-            className="admin-btn admin-btn-primary"
+            className="admin-btn admin-btn-primary self-start"
           >
             + Novo orçamento
           </button>
@@ -402,25 +426,40 @@ export function QuoteBuilder({ onStatus }: Props) {
                 biblioteca.
               </p>
             ) : (
-              <div className="space-y-2">
-                {openDrafts.map((draft) => (
-                  <DraftRow
-                    key={draft.id}
-                    draft={draft}
-                    active={draft.id === draftId}
-                    mode="draft"
-                    onOpen={() => openDraft(draft)}
-                    onDelete={() => handleDeleteDraft(draft.id)}
-                  />
-                ))}
-              </div>
+              <QuoteMonthShelf
+                entries={draftShelf}
+                filterId="rascunhos"
+                testId="quote-shelf-drafts"
+                renderActions={(entry) => {
+                  const draft = openDrafts.find((row) => row.id === entry.id);
+                  if (!draft) return null;
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openDraft(draft)}
+                        className="admin-btn admin-btn-secondary admin-btn-sm"
+                      >
+                        Continuar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDraft(draft.id)}
+                        className="admin-btn admin-btn-danger admin-btn-sm"
+                      >
+                        Excluir
+                      </button>
+                    </>
+                  );
+                }}
+              />
             )}
           </div>
         ) : null}
       </div>
 
       <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-rosa/10 sm:p-6">
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="mb-4 flex flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
           <div>
             <h2 className="font-display text-2xl font-semibold text-ink">
               Biblioteca de orçamentos
@@ -438,7 +477,7 @@ export function QuoteBuilder({ onStatus }: Props) {
           <button
             type="button"
             onClick={() => void refreshLibrary()}
-            className="admin-btn admin-btn-secondary admin-btn-sm"
+            className="admin-btn admin-btn-secondary admin-btn-sm self-start"
           >
             Atualizar
           </button>
@@ -454,17 +493,40 @@ export function QuoteBuilder({ onStatus }: Props) {
             guardar o orçamento aqui e reaproveitar depois.
           </p>
         ) : (
-          <div className="space-y-2">
-            {library.map((item) => (
-              <LibraryRow
-                key={item.id}
-                item={item}
-                onOpen={() => openLibraryItem(item)}
-                onReuse={() => handleReuseLibrary(item)}
-                onDelete={() => void handleDeleteLibrary(item)}
-              />
-            ))}
-          </div>
+          <QuoteMonthShelf
+            entries={libraryShelf}
+            filterId="biblioteca"
+            testId="quote-shelf-library"
+            renderActions={(entry) => {
+              const item = library.find((row) => row.id === entry.id);
+              if (!item) return null;
+              return (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleReuseLibrary(item)}
+                    className="admin-btn admin-btn-primary admin-btn-sm"
+                  >
+                    Reutilizar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openLibraryItem(item)}
+                    className="admin-btn admin-btn-secondary admin-btn-sm"
+                  >
+                    Abrir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteLibrary(item)}
+                    className="admin-btn admin-btn-danger admin-btn-sm"
+                  >
+                    Excluir
+                  </button>
+                </>
+              );
+            }}
+          />
         )}
       </div>
 
@@ -780,114 +842,6 @@ export function QuoteBuilder({ onStatus }: Props) {
         onChange={updateShipping}
         onStatus={onStatus}
       />
-    </div>
-  );
-}
-
-function LibraryRow({
-  item,
-  onOpen,
-  onReuse,
-  onDelete,
-}: {
-  item: QuoteLibraryItem;
-  onOpen: () => void;
-  onReuse: () => void;
-  onDelete: () => void;
-}) {
-  const summaryDraft = {
-    id: item.id,
-    status: "finalized" as const,
-    createdAt: item.createdAt,
-    updatedAt: item.updatedAt,
-    data: item.data,
-  };
-
-  return (
-    <div className="admin-card flex flex-wrap items-center gap-3 rounded-2xl border border-olive/20 bg-olive-soft/40 p-3">
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-semibold text-ink">{item.cliente || "Cliente sem nome"}</p>
-        <p className="text-sm text-muted">
-          {item.numero} · {draftSummary(summaryDraft)}
-        </p>
-        <p className="text-xs text-muted">Salvo {formatDraftDate(item.updatedAt)}</p>
-      </div>
-      <span className="rounded-full bg-olive-soft px-2.5 py-1 text-xs font-semibold text-olive ring-1 ring-olive/25">
-        Biblioteca
-      </span>
-      <button type="button" onClick={onReuse} className="admin-btn admin-btn-primary admin-btn-sm">
-        Reutilizar
-      </button>
-      <button type="button" onClick={onOpen} className="admin-btn admin-btn-secondary admin-btn-sm">
-        Abrir
-      </button>
-      <button type="button" onClick={onDelete} className="admin-btn admin-btn-danger admin-btn-sm">
-        Excluir
-      </button>
-    </div>
-  );
-}
-
-function DraftRow({
-  draft,
-  active,
-  mode,
-  onOpen,
-  onReuse,
-  onDelete,
-}: {
-  draft: QuoteDraft;
-  active: boolean;
-  mode: "draft" | "library";
-  onOpen: () => void;
-  onReuse?: () => void;
-  onDelete: () => void;
-}) {
-  return (
-    <div
-      className={`admin-card flex flex-wrap items-center gap-3 rounded-2xl border p-3 ${
-        active ? "border-rosa/35 bg-blush/60" : "border-rosa/12 bg-cream/70"
-      }`}
-    >
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-semibold text-ink">{draftLabel(draft)}</p>
-        <p className="text-sm text-muted">
-          {draft.data.numero} · {draftSummary(draft)}
-        </p>
-        <p className="text-xs text-muted">
-          {mode === "library" ? "Salvo" : "Atualizado"} {formatDraftDate(draft.updatedAt)}
-        </p>
-      </div>
-      <span
-        className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-          mode === "draft" ? "bg-sand/80 text-ink" : "bg-olive-soft text-olive"
-        }`}
-      >
-        {mode === "draft" ? "Em andamento" : "Biblioteca"}
-      </span>
-      {mode === "library" ? (
-        <button
-          type="button"
-          onClick={onReuse}
-          className="admin-btn admin-btn-primary admin-btn-sm"
-        >
-          Reutilizar
-        </button>
-      ) : null}
-      <button
-        type="button"
-        onClick={onOpen}
-        className="admin-btn admin-btn-secondary admin-btn-sm"
-      >
-        {mode === "library" ? "Abrir" : "Continuar"}
-      </button>
-      <button
-        type="button"
-        onClick={onDelete}
-        className="admin-btn admin-btn-danger admin-btn-sm"
-      >
-        Excluir
-      </button>
     </div>
   );
 }

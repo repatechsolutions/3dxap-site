@@ -14,9 +14,10 @@ test("calculadora: apagar até vazio e digitar sem o zero voltar", async ({ page
   const horas = page.getByLabel("Tempo no fatiador (h)");
 
   await expect(quantidade).toHaveValue("1");
-  await clearAndType(quantidade, "5");
+  await clearAndType(quantidade, "5", "calculadora-quantidade");
   await expect(quantidade).toHaveAttribute("inputmode", "decimal");
-  await page.screenshot({ path: proofPath("calculadora-quantidade-5.png"), fullPage: true });
+  await quantidade.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: proofPath("calculadora-quantidade-5.png") });
 
   await expect(peso).toHaveValue("0");
   await peso.click();
@@ -40,9 +41,10 @@ test("orçamento: apagar a qtd e o desconto e digitar sem o zero voltar", async 
 
   await expect(qtd).toBeVisible();
   await expect(qtd).toHaveValue("1");
-  await clearAndType(qtd, "4");
+  await clearAndType(qtd, "4", "orcamento-qtd");
   await expect(qtd).toHaveAttribute("inputmode", "numeric");
-  await page.screenshot({ path: proofPath("orcamento-qtd-4.png"), fullPage: true });
+  await qtd.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: proofPath("orcamento-qtd-4.png") });
 
   await expect(desconto).toHaveValue("0");
   await clearAndType(desconto, "10");
@@ -72,12 +74,14 @@ async function enterErp(page: Page) {
   await expect(page.getByTestId("mock-banner")).toBeVisible();
 }
 
-async function clearAndType(input: Locator, typed: string) {
+async function clearAndType(input: Locator, typed: string, shot?: string) {
   await input.click();
   await input.fill("");
   await expect(input).toHaveValue("");
+  if (shot) await input.screenshot({ path: proofPath(`${shot}-vazio.png`) });
   await input.pressSequentially(typed);
   await expect(input).toHaveValue(typed);
+  if (shot) await input.screenshot({ path: proofPath(`${shot}-digitado.png`) });
 }
 
 async function expectSelectionCoversValue(input: Locator) {

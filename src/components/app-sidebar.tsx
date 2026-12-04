@@ -38,7 +38,7 @@ export function AppSidebar({ user, onSignOut }: { user: ErpUser; onSignOut: () =
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" render={<Link to="/erp/estoque" />}>
-              <img src="/logo-3dxap.png" alt="" className="size-8 rounded-lg" />
+              <img src="/logo-3dxap-erp.png" alt="" className="size-8 rounded-lg" />
               <div className="grid flex-1 text-left leading-tight">
                 <span className="truncate font-semibold">3DXAP</span>
                 <span className="truncate text-xs text-muted-foreground">ERP</span>

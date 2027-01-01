@@ -18,7 +18,16 @@ import {
 } from "@/components/ui/dialog";
 import { ean13Svg } from "@/lib/erp/ean13";
 import { bestSeller, isLow, situation } from "@/lib/erp/ledger";
-import { LABEL_SIZES, labelSize, printLabels, type LabelSizeId } from "@/lib/erp/labels";
+import {
+  LABEL_SIZES,
+  MAX_LABELS_PER_PRINT,
+  labelSize,
+  labelTotal,
+  labelsPerSheet,
+  printLabelSheet,
+  sheetCount,
+  type LabelSizeId,
+} from "@/lib/erp/labels";
 import { formatBrl } from "@/lib/erp/money";
 import { stockApi, stockMessage } from "@/lib/erp/stock-api";
 import type { CreateInput, ErpUser, ScanMode, Snapshot, StockItem, UpdateInput } from "@/lib/erp/types";
@@ -40,6 +49,26 @@ const KIND_LABEL = {
 type Feedback =
   | { ok: true; title: string; detail: string }
   | { ok: false; title: string; detail: string; suggest: boolean };
+
+/** Produtos aguardando impressão de etiqueta, com a quantidade de cada um. */
+type QueueRow = { id: string; copies: number };
+
+const QUEUE_KEY = "3dxap.erp.labelQueue";
+
+function loadQueue(): QueueRow[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(QUEUE_KEY) ?? "[]");
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((row) => {
+      if (typeof row !== "object" || row === null) return [];
+      const { id, copies } = row as { id?: unknown; copies?: unknown };
+      if (typeof id !== "string" || typeof copies !== "number" || !Number.isInteger(copies) || copies < 1) return [];
+      return [{ id, copies }];
+    });
+  } catch {
+    return [];
+  }
+}
 
 function countLabel(count: number, singular: string, plural: string) {
   return `${count} ${count === 1 ? singular : plural}`;
@@ -86,8 +115,8 @@ export function EstoquePage({
   const [code, setCode] = useState("");
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [sizeId, setSizeId] = useState<LabelSizeId>("100x150");
-  const [copies, setCopies] = useState("1");
+  const [sizeId, setSizeId] = useState<LabelSizeId>("100x35");
+  const [queue, setQueue] = useState<QueueRow[]>(loadQueue);
   const [assembleId, setAssembleId] = useState<string | null>(null);
   const [editor, setEditor] = useState<StockItem | null>(null);
   const [kits, setKits] = useState("1");
@@ -130,8 +159,36 @@ export function EstoquePage({
     return () => node?.removeEventListener("blur", onBlur);
   }, [createOpen, assembleId, editor, aba]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+    } catch {
+      // Sem armazenamento local a lista só vale até fechar a página.
+    }
+  }, [queue]);
+
+  function addToQueue(id: string) {
+    setSelectedId(id);
+    setQueue((current) =>
+      current.some((row) => row.id === id)
+        ? current.map((row) => (row.id === id ? { ...row, copies: row.copies + 1 } : row))
+        : [...current, { id, copies: 1 }],
+    );
+  }
+
+  function setQueueCopies(id: string, copies: number) {
+    setQueue((current) =>
+      copies < 1 ? current.filter((row) => row.id !== id) : current.map((row) => (row.id === id ? { ...row, copies } : row)),
+    );
+  }
+
   const items = snapshot?.items ?? [];
   const selected = items.find((item) => item.id === selectedId) ?? items[0] ?? null;
+  // Produto apagado em outro lugar some da lista em vez de quebrar a impressão.
+  const queued = queue.flatMap((row) => {
+    const item = items.find((candidate) => candidate.id === row.id);
+    return item ? [{ item, copies: row.copies }] : [];
+  });
   const low = items.filter((item) => isLow(item.balance, item.minQty));
   const units = items.filter((item) => item.kind === "simples");
   const packs = items.filter((item) => item.kind === "pacote");
@@ -171,8 +228,8 @@ export function EstoquePage({
   async function onCreate(input: CreateInput) {
     const created = await stockApi.createItem(input, user.email);
     await reload();
-    setSelectedId(created.id);
-    toast.success(`${created.name} cadastrado`, { description: `Código ${created.barcode}` });
+    addToQueue(created.id);
+    toast.success(`${created.name} cadastrado`, { description: `Código ${created.barcode} · entrou na lista de etiquetas` });
   }
 
   async function onUpdate(input: UpdateInput) {
@@ -204,14 +261,15 @@ export function EstoquePage({
   }
 
   function onPrint() {
-    if (!selected) return;
-    const count = Number(copies);
-    if (!Number.isInteger(count) || count < 1) {
-      toast.error("Informe a quantidade de cópias.");
+    if (queued.length === 0) {
+      toast.error("Adicione ao menos um produto à lista de etiquetas.");
       return;
     }
     try {
-      printLabels({ name: selected.name, barcode: selected.barcode, size, copies: count });
+      printLabelSheet({
+        entries: queued.map((row) => ({ name: row.item.name, barcode: row.item.barcode, copies: row.copies })),
+        size,
+      });
     } catch {
       toast.error("O navegador bloqueou a janela de impressão.");
     }
@@ -342,9 +400,9 @@ export function EstoquePage({
           <TabsTrigger value="rifas" disabled>Rifas <span className="text-[10px] text-muted-foreground">Fase 2</span></TabsTrigger>
         </TabsList>
         <TabsContent value="produtos" className="pt-4">
-          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
-            <ItemTable items={items} onSelect={setSelectedId} onAssemble={setAssembleId} onEdit={openEditor} />
-            <LabelCard item={selected} sizeId={sizeId} copies={copies} onSize={setSizeId} onCopies={setCopies} onPrint={onPrint} />
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+            <ItemTable items={items} queue={queue} onSelect={addToQueue} onAssemble={setAssembleId} onEdit={openEditor} />
+            <LabelCard item={selected} queued={queued} sizeId={sizeId} onSize={setSizeId} onCopies={setQueueCopies} onClear={() => setQueue([])} onPrint={onPrint} />
           </div>
         </TabsContent>
         <TabsContent value="bipar" className="pt-4">
@@ -359,9 +417,9 @@ export function EstoquePage({
           </Card>
         </TabsContent>
         <TabsContent value="etiquetas" className="pt-4">
-          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
-            <ItemTable items={items} onSelect={setSelectedId} onAssemble={setAssembleId} onEdit={openEditor} />
-            <LabelCard item={selected} sizeId={sizeId} copies={copies} onSize={setSizeId} onCopies={setCopies} onPrint={onPrint} />
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+            <ItemTable items={items} queue={queue} onSelect={addToQueue} onAssemble={setAssembleId} onEdit={openEditor} />
+            <LabelCard item={selected} queued={queued} sizeId={sizeId} onSize={setSizeId} onCopies={setQueueCopies} onClear={() => setQueue([])} onPrint={onPrint} />
           </div>
         </TabsContent>
       </Tabs>
@@ -410,11 +468,13 @@ export function EstoquePage({
 
 function ItemTable({
   items,
+  queue,
   onSelect,
   onAssemble,
   onEdit,
 }: {
   items: StockItem[];
+  queue: QueueRow[];
   onSelect: (id: string) => void;
   onAssemble: (id: string) => void;
   onEdit: (item: StockItem) => void;
@@ -461,7 +521,16 @@ function ItemTable({
                       {item.kind === "pacote" ? (
                         <Button type="button" size="sm" variant="outline" onClick={() => onAssemble(item.id)}>Montar</Button>
                       ) : null}
-                      <Button type="button" size="sm" variant="outline" onClick={() => onSelect(item.id)}>Etiqueta</Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={queue.some((row) => row.id === item.id) ? "default" : "outline"}
+                        data-testid={`label-add-${item.barcode}`}
+                        title="Adicionar uma etiqueta deste produto à lista de impressão"
+                        onClick={() => onSelect(item.id)}
+                      >
+                        + Etiqueta{queue.some((row) => row.id === item.id) ? ` (${queue.find((row) => row.id === item.id)?.copies})` : ""}
+                      </Button>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -502,26 +571,32 @@ function MovementTable({ items, movements }: { items: StockItem[]; movements: Sn
 
 function LabelCard({
   item,
+  queued,
   sizeId,
-  copies,
   onSize,
   onCopies,
+  onClear,
   onPrint,
 }: {
   item: StockItem | null;
+  queued: { item: StockItem; copies: number }[];
   sizeId: LabelSizeId;
-  copies: string;
   onSize: (id: LabelSizeId) => void;
-  onCopies: (value: string) => void;
+  onCopies: (id: string, copies: number) => void;
+  onClear: () => void;
   onPrint: () => void;
 }) {
   const size = labelSize(sizeId);
-  const count = Number(copies);
-  const printCount = Number.isInteger(count) && count > 0 ? count : 1;
+  const entries = queued.map((row) => ({ name: row.item.name, barcode: row.item.barcode, copies: row.copies }));
+  const asked = queued.reduce((sum, row) => sum + row.copies, 0);
+  const total = labelTotal(entries);
+  const sheets = sheetCount(entries, size);
+  const perSheet = labelsPerSheet(size);
+  const spare = sheets * perSheet - total;
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Prévia da etiqueta</CardTitle>
+        <CardTitle>Etiquetas para imprimir</CardTitle>
         <CardDescription>{size.caption}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">
@@ -543,11 +618,51 @@ function LabelCard({
             </Button>
           ))}
         </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="copias">Cópias</Label>
-          <Input id="copias" inputMode="numeric" value={copies} onChange={(event) => onCopies(event.target.value)} />
-        </div>
-        <Button type="button" disabled={!item} onClick={onPrint}>Imprimir {printCount} etiqueta{printCount === 1 ? "" : "s"}</Button>
+        {queued.length === 0 ? (
+          <p className="text-sm text-muted-foreground" data-testid="label-queue-empty">
+            Lista vazia. Clique em “+ Etiqueta” nos produtos que quer imprimir. Produto recém-cadastrado entra sozinho.
+          </p>
+        ) : (
+          <ul className="grid gap-1.5" data-testid="label-queue">
+            {queued.map((row) => (
+              <li key={row.item.id} className="flex items-center gap-1.5 text-sm" data-testid={`label-row-${row.item.barcode}`}>
+                <span className="min-w-0 flex-1 truncate" title={row.item.name}>{row.item.name}</span>
+                <Button type="button" size="sm" variant="outline" className="h-7 w-7 shrink-0 px-0" aria-label={`Uma etiqueta a menos de ${row.item.name}`} onClick={() => onCopies(row.item.id, row.copies - 1)}>
+                  −
+                </Button>
+                <Input
+                  aria-label={`Etiquetas de ${row.item.name}`}
+                  className="h-7 w-11 shrink-0 px-1 text-center"
+                  inputMode="numeric"
+                  value={String(row.copies)}
+                  onChange={(event) => {
+                    const next = Number(event.target.value.replace(/\D/g, ""));
+                    if (Number.isInteger(next) && next >= 1) onCopies(row.item.id, Math.min(MAX_LABELS_PER_PRINT, next));
+                  }}
+                />
+                <Button type="button" size="sm" variant="outline" className="h-7 w-7 shrink-0 px-0" aria-label={`Uma etiqueta a mais de ${row.item.name}`} onClick={() => onCopies(row.item.id, row.copies + 1)}>
+                  +
+                </Button>
+                <Button type="button" size="sm" variant="ghost" className="h-7 w-7 shrink-0 px-0" aria-label={`Tirar ${row.item.name} da lista`} onClick={() => onCopies(row.item.id, 0)}>
+                  ×
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {queued.length > 0 ? (
+          <p className="text-xs text-muted-foreground" data-testid="label-summary">
+            {total} etiqueta{total === 1 ? "" : "s"} em {sheets} folha{sheets === 1 ? "" : "s"}
+            {spare > 0 ? ` · sobra${spare === 1 ? "" : "m"} ${spare} espaço${spare === 1 ? "" : "s"} em branco na última` : " · folhas completas"}
+            {asked > total ? ` · limite de ${MAX_LABELS_PER_PRINT} por impressão` : ""}
+          </p>
+        ) : null}
+        <Button type="button" disabled={queued.length === 0} data-testid="label-print" onClick={onPrint}>
+          Imprimir {total} etiqueta{total === 1 ? "" : "s"}
+        </Button>
+        {queued.length > 0 ? (
+          <Button type="button" variant="outline" size="sm" onClick={onClear}>Limpar lista</Button>
+        ) : null}
       </CardContent>
     </Card>
   );
